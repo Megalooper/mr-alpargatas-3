@@ -1,0 +1,47 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://bateador.gd" id="1_script"]
+[ext_resource type="PackedScene" path="res://bateador.blend" id="2_modelo"]
+
+[sub_resource type="CapsuleShape3D" id="Capsule_cuerpo"]
+radius = 0.35
+height = 1.15
+
+[sub_resource type="CapsuleShape3D" id="Capsule_hurtbox"]
+radius = 0.5
+height = 1.3
+
+[sub_resource type="SphereShape3D" id="Sphere_vision"]
+radius = 10.0
+
+[sub_resource type="CylinderShape3D" id="Cylinder_golpe"]
+height = 0.55
+radius = 2.4
+
+[node name="Bateador" type="CharacterBody3D"]
+script = ExtResource("1_script")
+
+[node name="bateador" parent="." instance=ExtResource("2_modelo")]
+rotation_degrees = Vector3(0, 90, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.575, 0)
+shape = SubResource("Capsule_cuerpo")
+
+[node name="HurtBox" type="Area3D" parent="."]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="HurtBox"]
+position = Vector3(0, 0.65, 0)
+shape = SubResource("Capsule_hurtbox")
+
+[node name="ZonaVision" type="Area3D" parent="."]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="ZonaVision"]
+position = Vector3(0, 0.8, 0)
+shape = SubResource("Sphere_vision")
+
+[node name="ZonaGolpe" type="Area3D" parent="."]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="ZonaGolpe"]
+position = Vector3(0, 0.9, -0.75)
+shape = SubResource("Cylinder_golpe")

@@ -8,6 +8,8 @@
 [ext_resource type="PackedScene" uid="uid://e6sxiam717nf" path="res://catcher.tscn" id="7_km5ld"]
 [ext_resource type="PackedScene" uid="uid://dhfrmxrfdv6xa" path="res://mapa.tscn" id="7_n6hdu"]
 [ext_resource type="PackedScene" uid="uid://ew2dn8oqfnef" path="res://libelula.tscn" id="8_km5ld"]
+[ext_resource type="PackedScene" path="res://zona_camara_plataformas.tscn" id="9_i2t4f"]
+[ext_resource type="PackedScene" path="res://bateador.tscn" id="10_8cye3"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_u52ul"]
 sky_top_color = Color(0.42298323, 0.265828, 1, 1)
@@ -33,6 +35,14 @@ volumetric_fog_emission = Color(0.55037266, 0.58815426, 0.9621536, 1)
 volumetric_fog_emission_energy = 0.0
 volumetric_fog_detail_spread = 6.0
 volumetric_fog_sky_affect = 0.0
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_2orkt"]
+resource_local_to_scene = true
+size = Vector3(4, 4, 4)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_aicyk"]
+resource_local_to_scene = true
+size = Vector3(4, 4, 4)
 
 [node name="Node3D" type="Node3D" unique_id=79042575]
 
@@ -84,9 +94,6 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.14, 0.9841723, 20.5)
 
 [node name="MenuPausa" parent="." unique_id=1441209906 instance=ExtResource("6_1ainy")]
 
-[node name="Catcher" parent="." unique_id=898184684 instance=ExtResource("7_km5ld")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 122.08953, 56.688324, 249.15677)
-
 [node name="Catcher2" parent="." unique_id=465669005 instance=ExtResource("7_km5ld")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 22.691055, 13.251722, 36.83762)
 
@@ -95,3 +102,27 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18.239227, 0.27245328, 97.682
 
 [node name="libelula" parent="." unique_id=1254299211 instance=ExtResource("8_km5ld")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 63.067352, 22.425152, 170.4545)
+
+[node name="ZonaCamaraPlataformas" parent="." unique_id=834666553 instance=ExtResource("9_i2t4f")]
+transform = Transform3D(2.5015006, 0, 0, 0, 2.5070426, 0, 0, 0, 4.496798, 99.06938, 27.921627, 181.48506)
+
+[node name="CollisionShape3D" parent="ZonaCamaraPlataformas" index="0"]
+shape = SubResource("BoxShape3D_2orkt")
+
+[node name="Destino" parent="ZonaCamaraPlataformas" index="1"]
+transform = Transform3D(2.3841243, 0, 0, 0, 1, 0, 0, 0, 1, 6.3105507, 1.8951616, 3.3213577)
+
+[node name="ZonaCamaraPlataformas2" parent="." unique_id=2018263919 instance=ExtResource("9_i2t4f")]
+transform = Transform3D(2.5015006, 0, 0, 0, 5.2008967, 0, 0, 0, 12.594803, 115.74756, 41.162453, 209.46358)
+
+[node name="CollisionShape3D" parent="ZonaCamaraPlataformas2" index="0"]
+shape = SubResource("BoxShape3D_aicyk")
+
+[node name="Destino" parent="ZonaCamaraPlataformas2" index="1"]
+transform = Transform3D(2.384124, 0, 0, 0, 0.9999999, 0, 0, 0, 0.9999992, 0.42791748, 2.9816623, 2.5118198)
+
+[node name="Bateador" parent="." unique_id=1838584166 instance=ExtResource("10_8cye3")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 120.344, 56.700806, 248.32254)
+
+[editable path="ZonaCamaraPlataformas"]
+[editable path="ZonaCamaraPlataformas2"]

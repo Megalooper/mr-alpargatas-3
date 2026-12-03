@@ -3,25 +3,39 @@ extends Node3D
 @export_group("Sensibilidad")
 @export_range(0.0, 1.0) var mouse_sens := 0.25
 @export var joy_sens := 2.5
+@export_range(0.0, 0.9) var camera_stick_deadzone := 0.15
+@export var suavizado_stick := 12.0
 
 @export_group("Límites")
 @export var pitch_min_deg := -60.0
 @export var pitch_max_deg := 60.0
 
-@export_group("Soft Follow")
-## Peso bajo: tarda ~1.5–2 s en acomodarse 180°. Sube para más agresivo.
-@export var yaw_follow_speed := 1.35
-@export var pitch_follow_speed := 1.8
-@export var move_deadzone := 0.15
-@export var camera_stick_deadzone := 0.1
-## Pitch al cruzar por encima cuando caminas hacia la lente.
-@export var overhead_pitch_deg := 42.0
+@export_group("Seguimiento")
 @export var altura_pivote := 1.5
+@export var seguimiento_horizontal := 15.0
+@export var seguimiento_vertical := 8.0
+@export var yaw_follow_speed := 0.7
+@export var move_deadzone := 0.15
+@export var espera_control_manual := 1.2
+@export var espera_movimiento := 0.6
+@export_range(0.0, 180.0) var giro_automatico_max_deg := 35.0
+@export var velocidad_recentrado := 12.0
+
+@export_group("Zonas de plataformas")
+@export var velocidad_zona := 1.5
 
 var _input_dir := Vector2.ZERO
-var _user_pitch := 0.2
+var _velocidad_stick := Vector2.ZERO
 var _seguir_jugador := true
 var _is_centering := false
+var _espera_manual := 0.0
+var _tiempo_movimiento := 0.0
+var _direccion_movimiento := Vector2.ZERO
+var _origen_seguimiento := 0.0
+var _zonas_camara: Array[Area3D] = []
+var _direccion_zona := Vector3.ZERO
+var _pitch_manual := 0.0
+var _recuperar_pitch := false
 
 @onready var player: Node3D = get_parent()
 @onready var skin: Node3D = %Sophia_Skin
@@ -32,7 +46,7 @@ var _is_centering := false
 func _ready() -> void:
 	top_level = true
 	global_position = player.global_position + Vector3.UP * altura_pivote
-	_user_pitch = rotation.x
+	_pitch_manual = rotation.x
 
 	if player is CollisionObject3D:
 		spring_arm.add_excluded_object(player.get_rid())
@@ -49,104 +63,167 @@ func atar() -> void:
 	_seguir_jugador = true
 	if is_instance_valid(player):
 		global_position = player.global_position + Vector3.UP * altura_pivote
+		reset_physics_interpolation()
+
+
+func entrar_zona_camara(zona: Area3D) -> void:
+	if not _zonas_camara.has(zona):
+		_zonas_camara.append(zona)
+		_activar_zona(zona)
+
+
+func salir_zona_camara(zona: Area3D) -> void:
+	var era_activa: bool = not _zonas_camara.is_empty() and _zonas_camara.back() == zona
+	_zonas_camara.erase(zona)
+	if era_activa:
+		_actualizar_zona()
+
+
+func _activar_zona(zona: Area3D) -> void:
+	var destino := zona.get_node_or_null("Destino") as Node3D
+	if destino == null:
+		push_warning("La zona de cámara no tiene un nodo Destino: %s" % zona.get_path())
+		_zonas_camara.erase(zona)
+		_actualizar_zona()
+		return
+	var direccion := destino.global_position - player.global_position
+	direccion.y = 0.0
+	_direccion_zona = direccion.normalized()
+
+
+func _actualizar_zona() -> void:
+	while not _zonas_camara.is_empty() and not is_instance_valid(_zonas_camara.back()):
+		_zonas_camara.pop_back()
+	if not _zonas_camara.is_empty():
+		_activar_zona(_zonas_camara.back())
 
 
 func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("center_camera"):
 		_is_centering = true
+		_velocidad_stick = Vector2.ZERO
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
-		_input_dir = event.relative * mouse_sens
+		_acumular_raton(event.relative)
+
+
+func _acumular_raton(desplazamiento: Vector2) -> void:
+	_input_dir += desplazamiento
 
 
 func _physics_process(delta: float) -> void:
 	if _seguir_jugador and is_instance_valid(player):
-		global_position = player.global_position + Vector3.UP * altura_pivote
+		var destino := player.global_position + Vector3.UP * altura_pivote
+		var peso_horizontal := 1.0 - exp(-seguimiento_horizontal * delta)
+		var peso_vertical := 1.0 - exp(-seguimiento_vertical * delta)
+		global_position.x = lerpf(global_position.x, destino.x, peso_horizontal)
+		global_position.z = lerpf(global_position.z, destino.z, peso_horizontal)
+		global_position.y = lerpf(global_position.y, destino.y, peso_vertical)
 
-	var pitch_min := deg_to_rad(pitch_min_deg)
-	var pitch_max := deg_to_rad(pitch_max_deg)
-
-	# 2. CONTROL MANUAL: ratón y stick derecho ganan siempre y cancelan el auto-follow.
-	var joy := Input.get_vector("camera_left", "camera_right", "camera_up", "camera_down")
-	var mouse_cam := _input_dir != Vector2.ZERO
-	var stick_cam := joy.length() > camera_stick_deadzone
-
-	if mouse_cam or stick_cam:
-		_is_centering = false
-		if stick_cam:
-			rotation.x += joy.y * joy_sens * delta
-			rotation.y -= joy.x * joy_sens * delta
-		if mouse_cam:
-			rotation.x += _input_dir.y * delta
-			rotation.y -= _input_dir.x * delta
-			_input_dir = Vector2.ZERO
-		rotation.x = clampf(rotation.x, pitch_min, pitch_max)
-		_user_pitch = rotation.x
-		return
-
+	var joy := Input.get_vector("camera_left", "camera_right", "camera_up", "camera_down", camera_stick_deadzone)
+	var mouse := _input_dir
 	_input_dir = Vector2.ZERO
+	var control_manual := not joy.is_zero_approx() or not mouse.is_zero_approx()
 
-	# Recentrar es opt-in (V/C). También se cancela con input de cámara.
+	if control_manual:
+		_is_centering = false
+		_espera_manual = espera_control_manual
+		_tiempo_movimiento = 0.0
+
 	if _is_centering and is_instance_valid(skin):
-		var center_yaw := skin.rotation.y
-		var w := 1.0 - exp(-6.0 * delta)
-		rotation.y = lerp_angle(rotation.y, center_yaw, w)
-		rotation.x = lerpf(rotation.x, _user_pitch, w)
-		rotation.x = clampf(rotation.x, pitch_min, pitch_max)
-		if absf(angle_difference(rotation.y, center_yaw)) < 0.04:
-			_is_centering = false
+		_recentrar(delta)
 		return
 
-	# 1. MODO ESTÁTICO: sin input de movimiento, la rotación no se toca.
-	var move_input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	if move_input.length() < move_deadzone:
+	var peso_stick := 1.0 - exp(-suavizado_stick * delta)
+	_velocidad_stick = _velocidad_stick.lerp(joy * joy_sens, peso_stick)
+	if _velocidad_stick.length() < 0.01 and joy.is_zero_approx():
+		_velocidad_stick = Vector2.ZERO
+
+	rotation.x += _velocidad_stick.y * delta + deg_to_rad(mouse.y * mouse_sens)
+	rotation.y -= _velocidad_stick.x * delta + deg_to_rad(mouse.x * mouse_sens)
+	rotation.x = clampf(rotation.x, deg_to_rad(pitch_min_deg), deg_to_rad(pitch_max_deg))
+	if not is_zero_approx(_velocidad_stick.y) or not is_zero_approx(mouse.y):
+		_pitch_manual = rotation.x
+
+	if control_manual or not _velocidad_stick.is_zero_approx():
+		return
+	if _espera_manual > 0.0:
+		_espera_manual = maxf(_espera_manual - delta, 0.0)
 		return
 
-	# 3. SOFT FOLLOW: solo con stick/WASD. Yaw hacia la espalda; si vas a la lente, cruza por encima.
-	if not is_instance_valid(camera_3d):
+	if not _zonas_camara.is_empty():
+		if not is_instance_valid(_zonas_camara.back()):
+			_actualizar_zona()
+		if not _zonas_camara.is_empty():
+			_seguir_zona(delta)
+			return
+
+	if _recuperar_pitch:
+		rotation.x = lerpf(rotation.x, _pitch_manual, 1.0 - exp(-velocidad_zona * delta))
+		if absf(rotation.x - _pitch_manual) < 0.01:
+			_recuperar_pitch = false
+	_seguir_movimiento(delta)
+
+
+func _seguir_zona(delta: float) -> void:
+	var zona: Area3D = _zonas_camara.back()
+	var destino := zona.get_node_or_null("Destino") as Node3D
+	if destino == null:
+		_activar_zona(zona)
+		return
+	var direccion := destino.global_position - player.global_position
+	var horizontal := Vector3(direccion.x, 0.0, direccion.z)
+	if horizontal.length() < 1.5 or horizontal.dot(_direccion_zona) <= 0.0:
+		return
+	var yaw_objetivo := Vector3.BACK.signed_angle_to(horizontal.normalized(), Vector3.UP)
+	var punto_medio := player.global_position.lerp(destino.global_position, 0.5)
+	var altura := global_position.y - punto_medio.y
+	var pitch_objetivo := clampf(atan2(altura, horizontal.length() * 0.5), deg_to_rad(pitch_min_deg), deg_to_rad(pitch_max_deg))
+	var peso := 1.0 - exp(-velocidad_zona * delta)
+	rotation.y = lerp_angle(rotation.y, yaw_objetivo, peso)
+	rotation.x = lerpf(rotation.x, pitch_objetivo, peso)
+	_recuperar_pitch = true
+
+
+func _recentrar(delta: float) -> void:
+	var peso := 1.0 - exp(-velocidad_recentrado * delta)
+	rotation.y = lerp_angle(rotation.y, skin.global_rotation.y, peso)
+	_espera_manual = espera_control_manual
+	_tiempo_movimiento = 0.0
+	if absf(angle_difference(rotation.y, skin.global_rotation.y)) < 0.01:
+		_is_centering = false
+
+
+func _seguir_movimiento(delta: float) -> void:
+	var movimiento := Input.get_vector("move_left", "move_right", "move_up", "move_down", move_deadzone)
+	if movimiento.is_zero_approx() or movimiento.y > 0.1:
+		_tiempo_movimiento = 0.0
+		return
+	if player is CharacterBody3D and Vector2(player.velocity.x, player.velocity.z).length() < 0.3:
+		_tiempo_movimiento = 0.0
 		return
 
-	var cam_basis := camera_3d.global_transform.basis
-	var forward := -cam_basis.z
-	var right := cam_basis.x
+	var direccion := movimiento.normalized()
+	if _tiempo_movimiento == 0.0 or direccion.dot(_direccion_movimiento) < 0.95:
+		_direccion_movimiento = direccion
+		_origen_seguimiento = rotation.y
+		_tiempo_movimiento = 0.0
+	_tiempo_movimiento += delta
+	if _tiempo_movimiento < espera_movimiento:
+		return
+
+	var forward := -camera_3d.global_basis.z
+	var right := camera_3d.global_basis.x
 	forward.y = 0.0
 	right.y = 0.0
-	if forward.length() < 0.001 or right.length() < 0.001:
+	if forward.length_squared() < 0.001 or right.length_squared() < 0.001:
 		return
-	forward = forward.normalized()
-	right = right.normalized()
 
-	var move_world := (forward * (-move_input.y) + right * move_input.x)
-	move_world.y = 0.0
-	if move_world.length() < 0.001:
-		return
-	move_world = move_world.normalized()
-
-	# Misma convención que el skin: espalda del personaje = dirección de marcha.
-	var target_yaw: float = Vector3.BACK.signed_angle_to(move_world, Vector3.UP)
-	var yaw_remain: float = absf(angle_difference(rotation.y, target_yaw))
-	
-	# Revisamos la dirección: ¿Va hacia el fondo o viene hacia la pantalla?
-	var dot_fwd := move_world.dot(forward)
-	var toward_lens := dot_fwd < -0.2
-	var moving_away := dot_fwd > 0.1 # Si es mayor a 0.1, se está alejando hacia el fondo
-
-	var yaw_w := 1.0 - exp(-yaw_follow_speed * delta)
-	var pitch_w := 1.0 - exp(-pitch_follow_speed * delta)
-
-	# LA REGLA DE ORO AAA: Solo auto-seguimos la espalda si corre hacia el fondo
-	if moving_away:
-		rotation.y = lerp_angle(rotation.y, target_yaw, yaw_w)
-
-	# Si viene hacia la lente, hacemos el efecto de asomarnos por encima (overhead) sin rotar
-	if toward_lens and yaw_remain > deg_to_rad(55.0):
-		var overhead: float = deg_to_rad(overhead_pitch_deg)
-		var arc: float = sin(yaw_remain)
-		var pitch_target: float = lerpf(_user_pitch, overhead, arc)
-		rotation.x = lerpf(rotation.x, pitch_target, pitch_w)
-	elif absf(rotation.x - _user_pitch) > 0.01:
-		rotation.x = lerpf(rotation.x, _user_pitch, pitch_w)
-
-	rotation.x = clampf(rotation.x, pitch_min, pitch_max)
+	var direccion_mundo := forward.normalized() * -movimiento.y + right.normalized() * movimiento.x
+	var yaw_objetivo := Vector3.BACK.signed_angle_to(direccion_mundo.normalized(), Vector3.UP)
+	var limite := deg_to_rad(giro_automatico_max_deg)
+	var correccion := clampf(angle_difference(_origen_seguimiento, yaw_objetivo), -limite, limite)
+	var peso := 1.0 - exp(-yaw_follow_speed * delta)
+	rotation.y = lerp_angle(rotation.y, _origen_seguimiento + correccion, peso)

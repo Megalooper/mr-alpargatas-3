@@ -1882,6 +1882,10 @@ radius = 10.007146
 radius = 0.71435547
 height = 2.8935547
 
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_ataque_libelula"]
+radius = 0.9
+height = 3.2
+
 [node name="libelula" type="CharacterBody3D" unique_id=1254299211]
 motion_mode = 1
 script = ExtResource("1_b3gj2")
@@ -2285,6 +2289,12 @@ shape = SubResource("SphereShape3D_db5ym")
 [node name="CollisionShape3D" type="CollisionShape3D" parent="HurtBox" unique_id=1316860058]
 transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0.8709719, 0.44677734)
 shape = SubResource("CapsuleShape3D_p1vtp")
+
+[node name="ZonaAtaque" type="Area3D" parent="."]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="ZonaAtaque"]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0.8709719, 0.44677734)
+shape = SubResource("CapsuleShape3D_ataque_libelula")
 
 [connection signal="body_entered" from="ZonaVision" to="." method="_on_zona_vision_body_entered"]
 [connection signal="body_exited" from="ZonaVision" to="." method="_on_zona_vision_body_exited"]

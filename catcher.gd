@@ -1,5 +1,7 @@
 extends CharacterBody3D
 
+const TerrenoSeguro = preload("res://terreno_seguro.gd")
+
 enum Estado { WANDER, NOTICE, CHASE, GRAB_ATTEMPT, HOLDING, THROWING, STUNNED }
 var estado_actual = Estado.WANDER
 
@@ -22,6 +24,10 @@ var direccion_wander := Vector3.ZERO
 var timer_wander := 0.0
 var direccion_huida := Vector3.ZERO
 var hp_actual := 3
+var siguiente_hit := 1
+var espera_reaccion := 0.0
+var direccion_desvio := Vector3.ZERO
+var tiempo_desvio := 0.0
 
 func _ready() -> void:
 	hp_actual = hp_maximo
@@ -35,12 +41,18 @@ func _ready() -> void:
 		anim_player.play("walk")
 
 func _physics_process(delta: float) -> void:
+	espera_reaccion = maxf(espera_reaccion - delta, 0.0)
 	if not is_on_floor():
 		velocity.y -= gravedad * delta
 
 	match estado_actual:
 		Estado.WANDER:
 			_procesar_wander(delta)
+			if espera_reaccion <= 0.0:
+				for body in $ZonaVision.get_overlapping_bodies():
+					if body.is_in_group("Player"):
+						_on_zona_vision_body_entered(body)
+						break
 		Estado.NOTICE:
 			# Se queda quieto, pero gira para mirarte asustado/sorprendido
 			velocity.x = 0
@@ -59,25 +71,31 @@ func _physics_process(delta: float) -> void:
 		Estado.THROWING, Estado.GRAB_ATTEMPT:
 			velocity.x = 0
 			velocity.z = 0
+			_colocar_jugador_agarrado()
 
 	move_and_slide()
 
 # --- LÓGICA DE ESTADOS ---
 func _procesar_wander(delta: float) -> void:
 	timer_wander -= delta
-	
-	# Si se le acaba el tiempo O el rayo detecta que se acabó el piso
-	if timer_wander <= 0 or not rayo_abismo.is_colliding():
-		timer_wander = randf_range(2.0, 4.0)
-		
-		if not rayo_abismo.is_colliding():
-			# Si hay barranco, date la vuelta 180 grados de una
-			direccion_wander = -direccion_wander
+	if timer_wander <= 0.0:
+		timer_wander = randf_range(1.5, 3.5)
+		if randf() < 0.25:
+			direccion_wander = Vector3.ZERO
+			anim_player.play("idle", 0.2)
 		else:
-			direccion_wander = Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)).normalized()
-	
-	velocity.x = direccion_wander.x * vel_caminar
-	velocity.z = direccion_wander.z * vel_caminar
+			direccion_wander = Vector3.BACK.rotated(Vector3.UP, randf_range(-PI, PI))
+			anim_player.play("walk", 0.2)
+
+	if direccion_wander.is_zero_approx():
+		_mover_horizontal(Vector3.ZERO, delta)
+		return
+	if not _direccion_segura(direccion_wander, vel_caminar):
+		velocity.x = 0.0
+		velocity.z = 0.0
+		_elegir_direccion_wander()
+		return
+	_mover_horizontal(direccion_wander * vel_caminar, delta)
 	
 	if velocity.length() > 0.1:
 		# FIX: Los signos negativos le dicen que "adelante" es -Z
@@ -89,51 +107,106 @@ func _procesar_chase(delta: float) -> void:
 		var direccion = (jugador_objetivo.global_position - global_position)
 		direccion.y = 0 
 		direccion = direccion.normalized()
-		
-		# FRENO DE EMERGENCIA: Solo corre si hay piso adelante
-		if rayo_abismo.is_colliding():
-			velocity.x = direccion.x * vel_persecucion
-			velocity.z = direccion.z * vel_persecucion
+		var direccion_movimiento = direccion
+		if tiempo_desvio > 0.0:
+			tiempo_desvio = maxf(tiempo_desvio - delta, 0.0)
+			if _direccion_segura(direccion_desvio, vel_caminar):
+				direccion_movimiento = direccion_desvio
+			else:
+				tiempo_desvio = 0.0
+		if tiempo_desvio <= 0.0 and not _direccion_segura(direccion, vel_persecucion):
+			direccion_movimiento = Vector3.ZERO
+			if TerrenoSeguro.tiene_pared(self, direccion, 0.8):
+				direccion_desvio = TerrenoSeguro.buscar_desvio(self, direccion, maxf(0.9, vel_caminar * 0.25), 0.8)
+				if not direccion_desvio.is_zero_approx():
+					tiempo_desvio = randf_range(0.7, 1.0)
+					direccion_movimiento = direccion_desvio
+
+		if not direccion_movimiento.is_zero_approx() and _direccion_segura(direccion_movimiento, vel_caminar if tiempo_desvio > 0.0 else vel_persecucion):
+			var rapidez = vel_caminar if tiempo_desvio > 0.0 else vel_persecucion
+			_mover_horizontal(direccion_movimiento * rapidez, delta)
 		else:
-			# Si hay barranco, se frena en el borde pero te sigue mirando
 			velocity.x = 0
 			velocity.z = 0
 		
 		# Rotamos usando la dirección objetivo
-		var angulo = atan2(-direccion.x, -direccion.z) # FIX AQUÍ TAMBIÉN
-		rotation.y = lerp_angle(rotation.y, angulo, 10.0 * delta)
+		if not direccion.is_zero_approx():
+			var angulo = atan2(-direccion.x, -direccion.z)
+			rotation.y = lerp_angle(rotation.y, angulo, clampf(10.0 * delta, 0.0, 1.0))
+		if jugador_objetivo in area_agarre.get_overlapping_bodies():
+			_on_area_agarre_body_entered(jugador_objetivo)
+	else:
+		_volver_a_wander()
 
 func _procesar_holding(delta: float) -> void:
-	# FIX SUICIDIO: Obligamos al rayo a actualizar su posición física antes de preguntar
-	rayo_abismo.force_raycast_update()
-	
-	if is_instance_valid(jugador_objetivo):
-		jugador_objetivo.global_position = punto_agarre.global_position
-		jugador_objetivo.rotation.x = 0
-		jugador_objetivo.rotation.z = 0
-		jugador_objetivo.rotation.y = rotation.y
+	if not is_instance_valid(jugador_objetivo):
+		_volver_a_wander()
+		return
+	_colocar_jugador_agarrado()
 
-	if is_on_wall():
-		var normal_pared = get_wall_normal()
-		direccion_huida = direccion_huida.bounce(normal_pared).normalized()
-		direccion_huida.y = 0
+	if TerrenoSeguro.tiene_pared(self, direccion_huida, 0.8):
+		direccion_huida = -direccion_huida
+		velocity.x = 0.0
+		velocity.z = 0.0
 
-	velocity.x = direccion_huida.x * vel_secuestro
-	velocity.z = direccion_huida.z * vel_secuestro
+	if not TerrenoSeguro.trayecto_seguro(self, direccion_huida, maxf(0.9, vel_secuestro * 0.25)):
+		estado_actual = Estado.THROWING
+		anim_player.play("throw")
+		velocity.x = 0
+		velocity.z = 0
+		return
+	_mover_horizontal(direccion_huida * vel_secuestro, delta)
 	
 	if velocity.length() > 0.1:
 		var angulo = atan2(-velocity.x, -velocity.z)
 		rotation.y = lerp_angle(rotation.y, angulo, 8.0 * delta)
 
-	if not rayo_abismo.is_colliding():
-		estado_actual = Estado.THROWING
-		anim_player.play("throw")
-		velocity.x = 0
-		velocity.z = 0
+func _direccion_segura(direccion: Vector3, velocidad: float) -> bool:
+	return TerrenoSeguro.trayecto_seguro(self, direccion, maxf(0.9, velocidad * 0.25)) and not TerrenoSeguro.tiene_pared(self, direccion, 0.8)
+
+func _mover_horizontal(objetivo_velocidad: Vector3, delta: float) -> void:
+	var actual := Vector3(velocity.x, 0.0, velocity.z)
+	if not actual.is_zero_approx() and not _direccion_segura(actual, actual.length()):
+		actual = Vector3.ZERO
+	actual = actual.move_toward(objetivo_velocidad, 10.0 * delta)
+	velocity.x = actual.x
+	velocity.z = actual.z
+
+func _elegir_direccion_wander() -> void:
+	var opciones := [-direccion_wander, direccion_wander.rotated(Vector3.UP, PI / 2.0), direccion_wander.rotated(Vector3.UP, -PI / 2.0)]
+	opciones.shuffle()
+	for direccion in opciones:
+		if _direccion_segura(direccion, vel_caminar):
+			direccion_wander = direccion.normalized()
+			timer_wander = randf_range(1.0, 2.5)
+			return
+	direccion_wander = Vector3.ZERO
+	timer_wander = 0.5
+	anim_player.play("idle", 0.2)
+
+func _colocar_jugador_agarrado() -> void:
+	if is_instance_valid(jugador_objetivo):
+		jugador_objetivo.global_position = punto_agarre.global_position
+		jugador_objetivo.rotation = Vector3(0.0, rotation.y, 0.0)
+
+func _liberar_jugador(impulso: Vector3) -> void:
+	rayo_abismo.clear_exceptions()
+	if is_instance_valid(jugador_objetivo) and jugador_objetivo.has_method("ser_lanzado"):
+		jugador_objetivo.ser_lanzado(impulso)
+	jugador_objetivo = null
+	espera_reaccion = 1.25
+
+func _volver_a_wander() -> void:
+	rayo_abismo.clear_exceptions()
+	jugador_objetivo = null
+	tiempo_desvio = 0.0
+	estado_actual = Estado.WANDER
+	timer_wander = 0.0
+	anim_player.play("walk", 0.2)
 
 # --- SEÑALES DE VISIÓN ---
 func _on_zona_vision_body_entered(body: Node3D) -> void:
-	if body.is_in_group("Player") and estado_actual == Estado.WANDER:
+	if body is CharacterBody3D and body.is_in_group("Player") and estado_actual == Estado.WANDER and espera_reaccion <= 0.0 and not body.get("_is_dead") and body.get("_secuestrador_actual") == null:
 		jugador_objetivo = body
 		estado_actual = Estado.NOTICE # Pasamos a Notice primero
 		anim_player.play("notice") # Animación de tu lista
@@ -153,32 +226,29 @@ func _on_anim_finished(anim_name: String) -> void:
 			rayo_abismo.add_exception(jugador_objetivo)
 			
 	elif anim_name == "throw" and estado_actual == Estado.THROWING:
-		if is_instance_valid(jugador_objetivo) and jugador_objetivo.has_method("ser_lanzado"):
-			# FIX TRAYECTORIA: Mucha fuerza hacia adelante (25.0) y solo un saltito vertical (4.0)
-			var arco_lanzamiento = (-global_transform.basis.z * 50.0) + (Vector3.UP * 8.0)
-			jugador_objetivo.ser_lanzado(arco_lanzamiento)
-			jugador_objetivo = null
-			
-		estado_actual = Estado.WANDER
-		anim_player.play("walk")
+		_liberar_jugador((-global_transform.basis.z * 50.0) + (Vector3.UP * 8.0))
+		_volver_a_wander()
 		
 	elif anim_name == "realese" and estado_actual == Estado.STUNNED:
-		estado_actual = Estado.WANDER
-		anim_player.play("walk")
+		_volver_a_wander()
 	
 	elif (anim_name == "hit1" or anim_name == "hit2") and estado_actual == Estado.STUNNED:
 		# Se soba el golpe y vuelve a buscar pelea
-		estado_actual = Estado.CHASE
-		anim_player.play("run")
+		if is_instance_valid(jugador_objetivo):
+			estado_actual = Estado.CHASE
+			anim_player.play("run")
+		else:
+			_volver_a_wander()
 
 func _on_zona_vision_body_exited(body: Node3D) -> void:
-	if body == jugador_objetivo and (estado_actual == Estado.CHASE or estado_actual == Estado.NOTICE):
-		jugador_objetivo = null
-		estado_actual = Estado.WANDER
-		anim_player.play("walk") # Regresa a patrullar
+	if body == jugador_objetivo:
+		if estado_actual in [Estado.CHASE, Estado.NOTICE]:
+			_volver_a_wander()
+		elif estado_actual == Estado.STUNNED:
+			jugador_objetivo = null
 
 func _on_area_agarre_body_entered(body: Node3D) -> void:
-	if body.is_in_group("Player") and estado_actual == Estado.CHASE:
+	if body is CharacterBody3D and body.is_in_group("Player") and body.has_method("ser_secuestrado") and estado_actual == Estado.CHASE and not body.get("_is_dead") and body.get("_secuestrador_actual") == null:
 		estado_actual = Estado.GRAB_ATTEMPT
 		anim_player.play("grab")
 		jugador_objetivo = body
@@ -195,10 +265,7 @@ func soltar_por_forcejeo() -> void:
 		estado_actual = Estado.STUNNED
 		anim_player.play("realese") 
 		
-		if is_instance_valid(jugador_objetivo) and jugador_objetivo.has_method("ser_lanzado"):
-			var arquito_escape = (global_transform.basis.z * 5.0) + (Vector3.UP * 5.0)
-			jugador_objetivo.ser_lanzado(arquito_escape)
-			jugador_objetivo = null
+		_liberar_jugador((global_transform.basis.z * 5.0) + (Vector3.UP * 5.0))
 			
 # ======================
 # SISTEMA DE DAÑO
@@ -209,8 +276,8 @@ func recibir_dano_fisico() -> void:
 	hp_actual -= 1
 	
 	# Si te tenía agarrado y por algún milagro le pegas (o le pega un rebote), te suelta
-	if estado_actual == Estado.HOLDING:
-		soltar_por_forcejeo()
+	if estado_actual in [Estado.GRAB_ATTEMPT, Estado.HOLDING, Estado.THROWING]:
+		_liberar_jugador((global_transform.basis.z * 5.0) + (Vector3.UP * 5.0))
 		
 	if hp_actual <= 0:
 		# Se murió el secuestrador
@@ -221,11 +288,8 @@ func recibir_dano_fisico() -> void:
 		velocity.x = 0
 		velocity.z = 0
 		
-		# Ruleta rusa de animaciones de daño
-		if randi() % 2 == 0:
-			anim_player.play("hit1")
-		else:
-			anim_player.play("hit2")
+		anim_player.play("hit%d" % siguiente_hit)
+		siguiente_hit = 2 if siguiente_hit == 1 else 1
 
 func _morir() -> void:
 	# Apagamos las físicas y colisiones para que no estorbe

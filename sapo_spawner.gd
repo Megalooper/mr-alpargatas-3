@@ -58,6 +58,7 @@ func _on_timer_timeout() -> void:
 	if enemigos_vivos < max_enemigos:
 		var nuevo_sapo = enemigo_escena.instantiate()
 		get_parent().add_child(nuevo_sapo)
+		nuevo_sapo.set_physics_process(false)
 		
 		# Anotamos al sapo en nuestra lista negra
 		sapos_paridos.append(nuevo_sapo)
@@ -68,9 +69,10 @@ func _on_timer_timeout() -> void:
 		var pos_piso = self.global_position
 		
 		nuevo_sapo.global_position = pos_subterranea
-		var tween = get_tree().create_tween()
+		var tween = get_tree().create_tween().bind_node(nuevo_sapo)
 		tween.tween_property(nuevo_sapo, "global_position", pos_aire, 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		tween.tween_property(nuevo_sapo, "global_position", pos_piso, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tween.tween_callback(func(): nuevo_sapo.set_physics_process(true))
 		
 		enemigos_vivos += 1
 		print("🥚 SPAWNER: ¡Ha nacido un nuevo sapo saltarín! Vivos: ", enemigos_vivos)
