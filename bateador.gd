@@ -1,8 +1,11 @@
 extends CharacterBody3D
 
 const TerrenoSeguro = preload("res://terreno_seguro.gd")
+const EfectoDesaparicion = preload("res://efecto_desaparicion.gd")
+const INICIO_GOLPE := 0.48
+const FIN_GOLPE := 0.60
 
-enum Estado { WANDER, NOTICE, CHASE, CARGA, ATAQUE, RECUPERACION, STUNNED, DEAD }
+enum Estado { WANDER, NOTICE, CHASE, CARGA, ATAQUE, RECUPERACION, STUNNED, REBOTE, DEAD }
 
 @export_group("Movimiento")
 @export var velocidad_patrulla := 1.8
@@ -15,13 +18,13 @@ enum Estado { WANDER, NOTICE, CHASE, CARGA, ATAQUE, RECUPERACION, STUNNED, DEAD 
 @export var vida_maxima := 3
 @export var distancia_ataque := 2.1
 @export var tiempo_carga := 0.7
-@export var tiempo_golpe := 0.18
 @export var tiempo_recuperacion := 0.8
 @export var dano_ataque := 1
 
 @onready var anim_player: AnimationPlayer = $bateador/AnimationPlayer
 @onready var zona_vision: Area3D = $ZonaVision
 @onready var zona_golpe: Area3D = $ZonaGolpe
+@onready var zona_cabeza: Area3D = $ZonaCabeza
 
 var estado_actual := Estado.WANDER
 var vida_actual := 0
@@ -62,35 +65,35 @@ func _physics_process(delta: float) -> void:
 			_perseguir(delta)
 		Estado.CARGA:
 			_frenar(delta)
-			tiempo_estado += delta
-			if tiempo_estado >= tiempo_carga:
+			if _progreso_ataque() >= INICIO_GOLPE:
 				estado_actual = Estado.ATAQUE
-				tiempo_estado = 0.0
+				_comprobar_golpe()
 		Estado.ATAQUE:
 			_frenar(delta)
-			tiempo_estado += delta
-			_comprobar_golpe()
-			if tiempo_estado >= tiempo_golpe:
+			if _progreso_ataque() < FIN_GOLPE:
+				_comprobar_golpe()
+			else:
 				estado_actual = Estado.RECUPERACION
 				tiempo_estado = 0.0
-				anim_player.speed_scale = 1.0
-				anim_player.play("idle", 0.15)
 		Estado.RECUPERACION:
 			_frenar(delta)
-			tiempo_estado += delta
-			if tiempo_estado >= tiempo_recuperacion:
-				_recuperar_objetivo()
-		Estado.STUNNED, Estado.DEAD:
+			if anim_player.current_animation != "attack":
+				tiempo_estado += delta
+				if tiempo_estado >= tiempo_recuperacion:
+					_recuperar_objetivo()
+		Estado.STUNNED, Estado.REBOTE, Estado.DEAD:
 			_frenar(delta)
 
+	if estado_actual != Estado.DEAD:
+		_comprobar_pisada()
 	move_and_slide()
 	if estado_actual == Estado.DEAD:
 		tiempo_muerte += delta
 		if animacion_muerte_terminada and is_on_floor():
-			queue_free()
+			EfectoDesaparicion.eliminar(self)
 		elif animacion_muerte_terminada and tiempo_muerte >= 5.0 and not is_on_floor():
 			push_warning("El Bateador murió sin encontrar suelo; se elimina para evitar una caída indefinida.")
-			queue_free()
+			EfectoDesaparicion.eliminar(self)
 
 
 func _direccion_segura(direccion: Vector3, rapidez: float) -> bool:
@@ -191,8 +194,26 @@ func _iniciar_carga() -> void:
 	velocity.x = 0.0
 	velocity.z = 0.0
 	var duracion_ataque := anim_player.get_animation("attack").length
-	anim_player.speed_scale = duracion_ataque / maxf(tiempo_carga + tiempo_golpe, 0.01)
+	anim_player.speed_scale = duracion_ataque * INICIO_GOLPE / maxf(tiempo_carga, 0.01)
 	anim_player.play("attack", 0.1)
+
+
+func _progreso_ataque() -> float:
+	return anim_player.current_animation_position / anim_player.get_animation("attack").length
+
+
+func _comprobar_pisada() -> void:
+	for body in zona_cabeza.get_overlapping_bodies():
+		if body is CharacterBody3D and body.is_in_group("Player") and not body.get("_is_dead") and body.get("_secuestrador_actual") == null:
+			if body.get("_gp_state") == 0 and body.velocity.y <= 0.0 and body.global_position.y >= global_position.y + 0.9:
+				body.velocity.y = body.jump_velocity * 0.8
+				estado_actual = Estado.REBOTE
+				velocity.x = 0.0
+				velocity.z = 0.0
+				golpeados.clear()
+				anim_player.speed_scale = 1.0
+				anim_player.play("bounce", 0.1)
+				return
 
 
 func _comprobar_golpe() -> void:
@@ -214,6 +235,16 @@ func _comprobar_golpe() -> void:
 func recibir_dano_fisico() -> void:
 	if estado_actual in [Estado.CARGA, Estado.DEAD]:
 		return
+	_recibir_golpe(false)
+
+
+func recibir_golpe_suelo() -> void:
+	if estado_actual == Estado.DEAD:
+		return
+	_recibir_golpe(true)
+
+
+func _recibir_golpe(pisoton: bool) -> void:
 	vida_actual -= 1
 	velocity.x = 0.0
 	velocity.z = 0.0
@@ -227,21 +258,34 @@ func recibir_dano_fisico() -> void:
 		$HurtBox/CollisionShape3D.set_deferred("disabled", true)
 		$ZonaVision/CollisionShape3D.set_deferred("disabled", true)
 		$ZonaGolpe/CollisionShape3D.set_deferred("disabled", true)
+		$ZonaCabeza/CollisionShape3D.set_deferred("disabled", true)
 	else:
 		estado_actual = Estado.STUNNED
 	anim_player.speed_scale = 1.0
-	anim_player.play("hit%d" % siguiente_hit, 0.1)
-	siguiente_hit = 2 if siguiente_hit == 1 else 1
+	if pisoton:
+		anim_player.play("stomp", 0.1)
+	elif estado_actual == Estado.DEAD:
+		anim_player.play("dead1", 0.1)
+	else:
+		anim_player.play("hit%d" % siguiente_hit, 0.1)
+		siguiente_hit = 2 if siguiente_hit == 1 else 1
 
 
 func _on_anim_finished(nombre: String) -> void:
 	if nombre == "notice" and estado_actual == Estado.NOTICE:
 		_recuperar_objetivo()
-	elif nombre in ["hit1", "hit2"]:
+	elif nombre == "attack" and estado_actual in [Estado.ATAQUE, Estado.RECUPERACION]:
+		estado_actual = Estado.RECUPERACION
+		tiempo_estado = 0.0
+		anim_player.speed_scale = 1.0
+		anim_player.play("idle", 0.15)
+	elif nombre in ["hit1", "hit2", "stomp", "dead1"]:
 		if estado_actual == Estado.DEAD:
 			animacion_muerte_terminada = true
 		elif estado_actual == Estado.STUNNED:
 			_recuperar_objetivo()
+	elif nombre == "bounce" and estado_actual == Estado.REBOTE:
+		_recuperar_objetivo()
 
 
 func _buscar_objetivo() -> void:

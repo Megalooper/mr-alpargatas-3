@@ -1,0 +1,89 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tests/enemy_playtest.gd" id="1_script"]
+
+[node name="EnemyPlaytest" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_script")
+
+[node name="Fondo" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.06, 0.11, 0.17, 1)
+
+[node name="Centro" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="PanelContainer" parent="Centro"]
+custom_minimum_size = Vector2(560, 0)
+layout_mode = 2
+
+[node name="Margen" type="MarginContainer" parent="Centro/Panel"]
+layout_mode = 2
+theme_override_constants/margin_left = 40
+theme_override_constants/margin_top = 30
+theme_override_constants/margin_right = 40
+theme_override_constants/margin_bottom = 30
+
+[node name="Contenido" type="VBoxContainer" parent="Centro/Panel/Margen"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Titulo" type="Label" parent="Centro/Panel/Margen/Contenido"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 40
+text = "PRUEBAS DE ENEMIGOS"
+horizontal_alignment = 1
+
+[node name="Instrucciones" type="Label" parent="Centro/Panel/Margen/Contenido"]
+layout_mode = 2
+text = "Elige una arena con ratón, teclado o mando."
+horizontal_alignment = 1
+
+[node name="Botones" type="VBoxContainer" parent="Centro/Panel/Margen/Contenido"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Sapito" type="Button" parent="Centro/Panel/Margen/Contenido/Botones"]
+custom_minimum_size = Vector2(0, 60)
+layout_mode = 2
+text = "Sapito"
+
+[node name="Magosapo" type="Button" parent="Centro/Panel/Margen/Contenido/Botones"]
+custom_minimum_size = Vector2(0, 60)
+layout_mode = 2
+text = "Magosapo"
+
+[node name="Catcher" type="Button" parent="Centro/Panel/Margen/Contenido/Botones"]
+custom_minimum_size = Vector2(0, 60)
+layout_mode = 2
+text = "Catcher"
+
+[node name="Bateador" type="Button" parent="Centro/Panel/Margen/Contenido/Botones"]
+custom_minimum_size = Vector2(0, 60)
+layout_mode = 2
+text = "Bateador"
+
+[node name="Libelula" type="Button" parent="Centro/Panel/Margen/Contenido/Botones"]
+custom_minimum_size = Vector2(0, 60)
+layout_mode = 2
+text = "Libélula"
+
+[node name="Nota" type="Label" parent="Centro/Panel/Margen/Contenido"]
+layout_mode = 2
+text = "En la arena: F1 o botón Select para reiniciar o cambiar."
+horizontal_alignment = 1

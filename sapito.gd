@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 const TerrenoSeguro = preload("res://terreno_seguro.gd")
+const EfectoDesaparicion = preload("res://efecto_desaparicion.gd")
 
 # ======================
 # LA MÁQUINA DE ESTADOS
@@ -48,7 +49,7 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	if global_position.y < -10.0: 
-		queue_free()
+		EfectoDesaparicion.eliminar(self)
 		return
 	
 	if is_squashed:
@@ -81,7 +82,7 @@ func _physics_process(delta: float) -> void:
 			
 			if projectile_timer <= 0:
 				_soltar_loot() 
-				queue_free()
+				EfectoDesaparicion.eliminar(self)
 				
 			for i in get_slide_collision_count():
 				var collision = get_slide_collision(i)
@@ -314,7 +315,7 @@ func _morir(animacion_muerte: String, knockback_dir: Vector3) -> void:
 		anim_player.play(animacion_muerte)
 		await get_tree().create_timer(2.0).timeout
 		_soltar_loot() 
-		queue_free()
+		EfectoDesaparicion.eliminar(self)
 		
 	elif animacion_muerte == "hit":
 		current_state = State.HURT

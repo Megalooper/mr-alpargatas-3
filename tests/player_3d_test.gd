@@ -93,12 +93,62 @@ func _ejecutar() -> void:
 	jugador.get_node("CameraPivot").set_physics_process(false)
 	await _esperar_fisica(40)
 	_comprobar(jugador.is_on_floor(), "El jugador real se apoya en el suelo de prueba")
+	var particulas := jugador.get_node("ParticulasCarrera") as GPUParticles3D
+	_comprobar(particulas != null and not particulas.emitting and not particulas.local_coords, "El polvo empieza apagado y permanece en coordenadas del mundo")
+	_comprobar(particulas.process_material is ParticleProcessMaterial and particulas.draw_pass_1 != null and particulas.lifetime > 0.0, "El polvo tiene material de partículas y malla")
+
+	Input.action_press("move_right")
+	var velocidades: Array[float] = []
+	var intensidad_inicial := 0.0
+	for i in 7:
+		await _esperar_fisica(6)
+		velocidades.append(Vector2(jugador.velocity.x, jugador.velocity.z).length())
+		if i == 1:
+			intensidad_inicial = particulas.amount_ratio
+			_comprobar(particulas.emitting, "La carrera comienza a emitir polvo al ganar velocidad")
+	_comprobar(velocidades[0] < velocidades[1] and velocidades[1] < velocidades[2] and velocidades[2] < velocidades[3] and velocidades[2] - velocidades[1] > velocidades[1] - velocidades[0], "La carrera acelera progresivamente y gana velocidad cada vez más rápido")
+	_comprobar(velocidades[5] < jugador.move_speed - 0.5 and absf(velocidades[6] - jugador.move_speed) < 0.4, "La carrera alcanza la velocidad máxima en aproximadamente 0,7 segundos")
+	_comprobar(particulas.emitting and particulas.amount_ratio > intensidad_inicial and particulas.amount_ratio > 0.95, "La emisión de polvo aumenta con la velocidad de carrera")
+	_comprobar(get_nodes_in_group("cloud_poof_enemigo").is_empty() and get_nodes_in_group("cloud_poof_jugador").is_empty(), "La carrera no crea efectos cloud poof")
+	_soltar_movimiento()
+	await _esperar_fisica(2)
+	_comprobar(not particulas.emitting, "El polvo deja de emitirse al soltar el movimiento")
+	Input.action_press("move_right")
+	await _esperar_fisica(55)
+	Input.action_press("crouch")
+	await _esperar_fisica(2)
+	_comprobar(not particulas.emitting, "Agacharse detiene el polvo de carrera")
+	Input.action_release("crouch")
+	await _esperar_fisica(30)
+	_enviar_salto(true)
+	await _esperar_fisica(4)
+	_comprobar(not jugador.is_on_floor() and not particulas.emitting, "El salto detiene el polvo de carrera")
+	_enviar_salto(false)
+	_soltar_movimiento()
+	await _esperar_fisica(70)
+
+	Input.action_press("move_right")
+	await _esperar_fisica(55)
+	var captor_aviso := Node3D.new()
+	mundo.add_child(captor_aviso)
+	var aviso_aceptado: bool = jugador.iniciar_aviso_agarre(captor_aviso)
+	_comprobar(aviso_aceptado and not particulas.emitting, "El aviso de agarre detiene inmediatamente el polvo")
+	jugador.terminar_aviso_agarre(captor_aviso)
+	captor_aviso.queue_free()
+	await _esperar_fisica(55)
+	jugador.take_damage(1, Vector3.RIGHT)
+	await _esperar_fisica(2)
+	_comprobar(not particulas.emitting, "El impulso por daño no produce polvo de carrera")
+	_soltar_movimiento()
+	await _esperar_fisica(90)
 
 	Input.action_press("move_right", 0.4)
 	await _esperar_fisica(60)
 	var velocidad_parcial := Vector2(jugador.velocity.x, jugador.velocity.z).length()
 	var intensidad_parcial := Input.get_vector("move_left", "move_right", "move_up", "move_down").length()
+	var polvo_parcial := particulas.amount_ratio
 	_comprobar(intensidad_parcial > 0.0 and absf(velocidad_parcial - jugador.move_speed * intensidad_parcial) < 0.1, "El stick parcial produce velocidad proporcional")
+	_comprobar(particulas.emitting, "El stick parcial también genera polvo")
 	Input.action_press("move_right", 0.7)
 	await _esperar_fisica(60)
 	var velocidad_intermedia := Vector2(jugador.velocity.x, jugador.velocity.z).length()
@@ -108,6 +158,7 @@ func _ejecutar() -> void:
 	await _esperar_fisica(60)
 	var velocidad_maxima := Vector2(jugador.velocity.x, jugador.velocity.z).length()
 	_comprobar(absf(velocidad_maxima - jugador.move_speed) < 0.2, "El stick completo conserva la velocidad máxima")
+	_comprobar(particulas.amount_ratio > polvo_parcial, "El stick completo emite más polvo que una inclinación parcial")
 	_soltar_movimiento()
 
 	jugador.get_node("CameraPivot").rotation.x = deg_to_rad(60.0)
@@ -121,7 +172,7 @@ func _ejecutar() -> void:
 	await _esperar_fisica(20)
 
 	Input.action_press("move_right")
-	await _esperar_fisica(40)
+	await _esperar_fisica(55)
 	var altura_primero: float = await _medir_salto(jugador)
 	var altura_segundo: float = await _medir_salto(jugador)
 	var altura_tercero: float = await _medir_salto(jugador)
@@ -138,7 +189,7 @@ func _ejecutar() -> void:
 	await _esperar_fisica(5)
 
 	Input.action_press("move_right")
-	await _esperar_fisica(40)
+	await _esperar_fisica(55)
 	await _medir_salto(jugador)
 	await _esperar_fisica(25)
 	_comprobar(jugador._triple_jump_stage == 0, "La secuencia caduca al esperar demasiado entre saltos")
@@ -149,7 +200,7 @@ func _ejecutar() -> void:
 	await _esperar_fisica(20)
 
 	Input.action_press("move_right")
-	await _esperar_fisica(40)
+	await _esperar_fisica(55)
 	_enviar_salto(true)
 	await _esperar_fisica(3)
 	_enviar_salto(false)
@@ -263,14 +314,17 @@ func _ejecutar() -> void:
 	jugador.velocity.y = -5
 	await _esperar_fisica(8)
 	_comprobar(jugador.is_on_floor() and jugador._is_kickspinning and not jugador._shape_kickspin.disabled, "Aterrizar no cancela el kickspin ni su hitbox")
+	_comprobar(not particulas.emitting, "El kickspin no produce polvo de carrera")
 	_pulsar_salto(jugador)
 	_comprobar(jugador._jump_buffer_timer == 0.0, "Una pulsación durante kickspin no queda pendiente")
 	await _esperar_fisica(40)
 	_comprobar(not jugador._is_kickspinning and jugador._shape_kickspin.disabled, "El kickspin termina y desactiva su hitbox")
 	jugador._start_kickspin()
 	jugador._triple_jump_stage = 2
+	particulas.emitting = true
 	jugador._start_ground_pound()
 	_comprobar(not jugador._is_kickspinning and jugador._shape_kickspin.disabled and jugador._gp_state == 1 and jugador._triple_jump_stage == 0, "El golpe al suelo cancela el kickspin y el triple salto")
+	_comprobar(not particulas.emitting, "El golpe al suelo detiene inmediatamente el polvo")
 	jugador._gp_state = 0
 
 	jugador._start_crouch_kick()
@@ -284,7 +338,9 @@ func _ejecutar() -> void:
 	jugador._jump_buffer_timer = 0.1
 	jugador._triple_jump_stage = 2
 	jugador._invulnerability_timer = 0.0
+	particulas.emitting = true
 	jugador.ser_secuestrado(catcher)
+	_comprobar(not particulas.emitting and not jugador.is_physics_processing(), "El secuestro detiene el polvo antes de desactivar la física")
 	var vida_antes_secuestro: int = jugador.current_hp
 	jugador.take_damage(1, Vector3.RIGHT)
 	_comprobar(jugador.current_hp == vida_antes_secuestro, "El jugador no recibe daño accidental mientras está secuestrado")
@@ -306,8 +362,10 @@ func _ejecutar() -> void:
 	jugador._jump_buffer_timer = 0.1
 	jugador._triple_jump_stage = 2
 	jugador._skin.visible = false
+	particulas.emitting = true
 	jugador._respawn()
 	_comprobar(not jugador._is_kickspinning and jugador._jump_buffer_timer == 0.0 and jugador._triple_jump_stage == 0 and jugador._invulnerability_timer == 0.0 and jugador._skin.visible, "El respawn limpia estados de ataque, salto e invulnerabilidad")
+	_comprobar(not particulas.emitting, "El respawn detiene el polvo")
 
 	mundo.queue_free()
 	_soltar_movimiento()

@@ -1,0 +1,7 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://tests/arena_enemigos.tscn" id="1_arena"]
+[ext_resource type="PackedScene" path="res://catcher.tscn" id="2_enemigo"]
+
+[node name="ArenaCatcher" instance=ExtResource("1_arena")]
+enemigo = ExtResource("2_enemigo")

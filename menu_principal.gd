@@ -1,57 +1,59 @@
 extends Control
 
-@onready var panel_opciones = $PanelOpciones
+@onready var panel_opciones: Control = $PanelOpciones
+@onready var botones: VBoxContainer = $Margen/Distribucion/Columna/Tarjeta/Botones
+@onready var camara_menu: Camera3D = $SubViewportContainer/SubViewport/PivoteCamara/Camera3D
+@onready var sub_viewport: SubViewport = $SubViewportContainer/SubViewport
+@onready var pivote_camara: Node3D = $SubViewportContainer/SubViewport/PivoteCamara
 
-# --- CÁMARA 3D DE FONDO ---
-@onready var camara_menu = $SubViewportContainer/SubViewport/PivoteCamara/Camera3D
-@onready var sub_viewport = $SubViewportContainer/SubViewport
-@onready var pivote_camara = $SubViewportContainer/SubViewport/PivoteCamara
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	for boton: TextureButton in botones.get_children():
+		boton.focus_entered.connect(_actualizar_resaltado.bind(boton))
+		boton.focus_exited.connect(_actualizar_resaltado.bind(boton))
+		boton.mouse_entered.connect(_actualizar_resaltado.bind(boton))
+		boton.mouse_exited.connect(_actualizar_resaltado.bind(boton))
 	panel_opciones.hide()
-
-	# 1. EL JEFE SOY YO:
-	if is_instance_valid(camara_menu):
-		camara_menu.make_current()
-		
-	# 2. EXORCISMO SUPREMO: Borramos al jugador Y al menú de pausa del fondo
-	var jugador = sub_viewport.find_child("Player3D", true, false)
-	if jugador: jugador.queue_free()
-		
-	var menu_pausa_fondo = sub_viewport.find_child("MenuPausa", true, false)
-	if menu_pausa_fondo: menu_pausa_fondo.queue_free()
-		
-	# 3. DESPEJANDO EL CIELO:
-	var entorno = sub_viewport.find_child("WorldEnvironment", true, false)
+	panel_opciones.cerrado.connect(_cerrar_opciones)
+	botones.get_node("BtnInicio").pressed.connect(_iniciar)
+	botones.get_node("BtnOpciones").pressed.connect(_abrir_opciones)
+	botones.get_node("BtnSalir").pressed.connect(get_tree().quit)
+	camara_menu.make_current()
+	var jugador := sub_viewport.find_child("Player3D", true, false)
+	if jugador:
+		jugador.queue_free()
+	var menu_pausa_fondo := sub_viewport.find_child("MenuPausa", true, false)
+	if menu_pausa_fondo:
+		menu_pausa_fondo.queue_free()
+	var entorno := sub_viewport.find_child("WorldEnvironment", true, false) as WorldEnvironment
 	if entorno and entorno.environment:
 		entorno.environment.fog_enabled = false
 		entorno.environment.volumetric_fog_enabled = false
+	botones.get_node("BtnInicio").grab_focus()
 
-	# 4. MAGIA NEGRA PARA EL HOVER (Sin usar imágenes extra)
-	# Asegúrate de que los nombres de los nodos coincidan exactamente en tu escena
-	var botones = [$VBoxContainer/BtnInicio, $VBoxContainer/BtnOpciones, $BtnSalir]
-	
-	for boton in botones:
-		boton.mouse_entered.connect(func(): boton.modulate = Color(0.8, 0.8, 0.8))
-		boton.mouse_exited.connect(func(): boton.modulate = Color(1.0, 1.0, 1.0))
-		boton.button_down.connect(func(): boton.modulate = Color(0.5, 0.5, 0.5))
-		boton.button_up.connect(func(): boton.modulate = Color(0.8, 0.8, 0.8))
+
+func _actualizar_resaltado(boton: TextureButton) -> void:
+	boton.self_modulate = Color(1.0, 0.78, 0.42) if boton.has_focus() or boton.is_hovered() else Color.WHITE
+
 
 func _process(delta: float) -> void:
-	# Rotamos la cámara de fondo suavecito
-	if is_instance_valid(pivote_camara):
-		pivote_camara.rotation.y += 0.15 * delta
+	pivote_camara.rotation.y += 0.15 * delta
 
-# ==========================================
-# BOTONES DEL MENÚ PRINCIPAL
-# ==========================================
 
-func _on_btn_inicio_pressed() -> void:
-	get_tree().change_scene_to_file("res://level.tscn") 
+func _iniciar() -> void:
+	var error := get_tree().change_scene_to_file("res://level.tscn")
+	if error != OK:
+		push_error("No se pudo iniciar el nivel (%s)." % error_string(error))
 
-func _on_btn_opciones_pressed() -> void:
-	panel_opciones.show() 
 
-func _on_btn_salir_pressed() -> void:
-	get_tree().quit()
+func _abrir_opciones() -> void:
+	for boton in botones.get_children():
+		boton.focus_mode = Control.FOCUS_NONE
+	panel_opciones.abrir()
+
+
+func _cerrar_opciones() -> void:
+	for boton in botones.get_children():
+		boton.focus_mode = Control.FOCUS_ALL
+	botones.get_node("BtnOpciones").grab_focus()

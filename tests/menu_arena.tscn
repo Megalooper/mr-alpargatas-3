@@ -1,0 +1,83 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tests/menu_arena.gd" id="1_script"]
+
+[node name="MenuArena" type="CanvasLayer"]
+process_mode = 3
+layer = 20
+script = ExtResource("1_script")
+
+[node name="Indicacion" type="Label" parent="."]
+offset_left = 1390.0
+offset_top = 35.0
+offset_right = 1880.0
+offset_bottom = 75.0
+theme_override_font_sizes/font_size = 22
+text = "F1 / Select: menú de pruebas"
+horizontal_alignment = 2
+mouse_filter = 2
+
+[node name="Panel" type="Control" parent="."]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Fondo" type="ColorRect" parent="Panel"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.03, 0.05, 0.08, 0.85)
+
+[node name="Centro" type="CenterContainer" parent="Panel"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Tarjeta" type="PanelContainer" parent="Panel/Centro"]
+custom_minimum_size = Vector2(500, 0)
+layout_mode = 2
+
+[node name="Margen" type="MarginContainer" parent="Panel/Centro/Tarjeta"]
+layout_mode = 2
+theme_override_constants/margin_left = 40
+theme_override_constants/margin_top = 30
+theme_override_constants/margin_right = 40
+theme_override_constants/margin_bottom = 30
+
+[node name="Botones" type="VBoxContainer" parent="Panel/Centro/Tarjeta/Margen"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Titulo" type="Label" parent="Panel/Centro/Tarjeta/Margen/Botones"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 36
+text = "ARENA DE PRUEBA"
+horizontal_alignment = 1
+
+[node name="Continuar" type="Button" parent="Panel/Centro/Tarjeta/Margen/Botones"]
+custom_minimum_size = Vector2(0, 60)
+layout_mode = 2
+text = "Continuar"
+
+[node name="Reiniciar" type="Button" parent="Panel/Centro/Tarjeta/Margen/Botones"]
+custom_minimum_size = Vector2(0, 60)
+layout_mode = 2
+text = "Reiniciar arena"
+
+[node name="Volver" type="Button" parent="Panel/Centro/Tarjeta/Margen/Botones"]
+custom_minimum_size = Vector2(0, 60)
+layout_mode = 2
+text = "Elegir otro enemigo"
+
+[connection signal="pressed" from="Panel/Centro/Tarjeta/Margen/Botones/Continuar" to="." method="_continuar"]
+[connection signal="pressed" from="Panel/Centro/Tarjeta/Margen/Botones/Reiniciar" to="." method="_reiniciar"]
+[connection signal="pressed" from="Panel/Centro/Tarjeta/Margen/Botones/Volver" to="." method="_volver"]

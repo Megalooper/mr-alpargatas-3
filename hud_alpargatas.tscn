@@ -18,10 +18,10 @@ mouse_filter = 2
 
 [node name="CaraMocasin" type="TextureRect" parent="Margen" unique_id=624258417]
 layout_mode = 0
-offset_left = 37.0
-offset_top = 44.0
-offset_right = 169.0
-offset_bottom = 157.0
+offset_left = 34.0
+offset_top = 31.0
+offset_right = 156.0
+offset_bottom = 143.0
 mouse_filter = 2
 texture = ExtResource("2_qxihh")
 expand_mode = 1
@@ -29,10 +29,10 @@ stretch_mode = 5
 
 [node name="ContenedorCorazones" type="HBoxContainer" parent="Margen" unique_id=598949773]
 layout_mode = 0
-offset_left = 167.0
-offset_top = 81.0
-offset_right = 207.0
-offset_bottom = 121.0
+offset_left = 163.0
+offset_top = 62.0
+offset_right = 353.0
+offset_bottom = 112.0
 mouse_filter = 2
 theme_override_constants/separation = 10
 

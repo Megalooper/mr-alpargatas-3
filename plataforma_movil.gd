@@ -24,7 +24,7 @@ func _ready() -> void:
 func _activar_movimiento() -> void:
 	var posicion_destino = posicion_inicial + distancia_movimiento
 	
-	var tween = get_tree().create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS).set_loops()
+	var tween = get_tree().create_tween().bind_node(self).set_process_mode(Tween.TWEEN_PROCESS_PHYSICS).set_loops()
 	
 	# FIX: Cambiamos "global_position" a "position"
 	tween.tween_property(self, "position", posicion_destino, tiempo_viaje).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -35,7 +35,7 @@ func _activar_movimiento() -> void:
 	tween.tween_interval(tiempo_espera) 
 
 func _activar_rotacion() -> void:
-	var tween = get_tree().create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS).set_loops()
+	var tween = get_tree().create_tween().bind_node(self).set_process_mode(Tween.TWEEN_PROCESS_PHYSICS).set_loops()
 	
 	var rotacion_destino = Vector3(deg_to_rad(grados_rotacion.x), deg_to_rad(grados_rotacion.y), deg_to_rad(grados_rotacion.z))
 	tween.tween_property(self, "rotation", rotacion_destino, tiempo_rotacion).as_relative()

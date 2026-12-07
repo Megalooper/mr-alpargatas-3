@@ -1,6 +1,7 @@
 extends CanvasLayer
 
-@onready var btn_checkpoint: Button = $ColorRect/VBoxContainer/BtnCheckpoint
+@onready var btn_checkpoint: Button = $ColorRect/Centro/Tarjeta/Botones/BtnCheckpoint
+@onready var btn_inicio: Button = $ColorRect/Centro/Tarjeta/Botones/BtnInicio
 
 func _ready() -> void:
 	hide()
@@ -14,8 +15,10 @@ func mostrar() -> void:
 	# Lógica del checkpoint
 	if Global.hay_checkpoint:
 		btn_checkpoint.show()
+		btn_checkpoint.grab_focus()
 	else:
 		btn_checkpoint.hide()
+		btn_inicio.grab_focus()
 
 # --- SEÑALES DE LOS BOTONES ---
 

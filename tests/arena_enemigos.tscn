@@ -1,0 +1,32 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://tests/arena_enemigos.gd" id="1_script"]
+[ext_resource type="PackedScene" path="res://player_3d.tscn" id="2_player"]
+[ext_resource type="PackedScene" path="res://tests/menu_arena.tscn" id="3_menu"]
+
+[sub_resource type="BoxShape3D" id="Box_piso"]
+size = Vector3(24, 1, 24)
+
+[sub_resource type="BoxMesh" id="Mesh_piso"]
+size = Vector3(24, 1, 24)
+
+[node name="ArenaEnemigos" type="Node3D"]
+script = ExtResource("1_script")
+
+[node name="Luz" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-55, -30, 0)
+shadow_enabled = true
+
+[node name="Piso" type="StaticBody3D" parent="."]
+position = Vector3(0, -0.5, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Piso"]
+shape = SubResource("Box_piso")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Piso"]
+mesh = SubResource("Mesh_piso")
+
+[node name="Player3D" parent="." groups=["Player"] instance=ExtResource("2_player")]
+position = Vector3(0, 0.1, 3)
+
+[node name="MenuArena" parent="." instance=ExtResource("3_menu")]

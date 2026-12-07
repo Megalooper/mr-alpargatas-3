@@ -11,6 +11,20 @@ var _gp_state := 0
 var jump_velocity := 5.0
 var vida := 10
 var ultimo_impulso := Vector3.ZERO
+var atacante_agarre: Node3D = null
+
+func iniciar_aviso_agarre(secuestrador: Node3D) -> bool:
+	if is_instance_valid(atacante_agarre) or _secuestrador_actual != null or _is_dead:
+		return false
+	atacante_agarre = secuestrador
+	return true
+
+func esta_en_aviso_agarre(secuestrador: Node3D) -> bool:
+	return atacante_agarre == secuestrador
+
+func terminar_aviso_agarre(secuestrador: Node3D) -> void:
+	if atacante_agarre == secuestrador:
+		atacante_agarre = null
 
 func ser_secuestrado(secuestrador: Node3D) -> void:
 	_secuestrador_actual = secuestrador

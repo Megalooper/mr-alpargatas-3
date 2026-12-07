@@ -87,6 +87,24 @@ func _crear_pared(mundo: Node3D, posicion: Vector3, tamano: Vector3) -> StaticBo
 	mundo.add_child(pared)
 	return pared
 
+func _capturar(catcher: CharacterBody3D, jugador: CharacterBody3D) -> bool:
+	catcher.set_physics_process(false)
+	catcher.global_position = Vector3(0, 0.1, 0)
+	catcher.velocity = Vector3.ZERO
+	catcher.rotation = Vector3.ZERO
+	jugador.global_position = Vector3(0, 0.1, -0.7)
+	jugador.velocity = Vector3.ZERO
+	await _esperar_fisica(3)
+	catcher.jugador_objetivo = jugador
+	catcher.estado_actual = catcher.Estado.CHASE
+	catcher._on_area_agarre_body_entered(jugador)
+	catcher.set_physics_process(true)
+	for i in 100:
+		await physics_frame
+		if catcher.estado_actual == catcher.Estado.HOLDING:
+			return true
+	return false
+
 func _ejecutar() -> void:
 	var mundo := _crear_mundo()
 	var jugador = _crear_jugador(mundo, Vector3(7, 0, 0))
@@ -204,43 +222,56 @@ func _ejecutar() -> void:
 	catcher.timer_wander = 4.0
 	await _esperar_fisica(180)
 	_comprobar(catcher.global_position.y > -0.5 and absf(catcher.global_position.x) < 5.0 and absf(catcher.global_position.z) < 5.0, "El Catcher patrulla sin caerse de la plataforma")
+	catcher.jugador_objetivo = jugador
 	catcher.estado_actual = catcher.Estado.CHASE
 	catcher._on_area_agarre_body_entered(jugador)
-	_comprobar(catcher.estado_actual == catcher.Estado.GRAB_ATTEMPT and jugador._secuestrador_actual == catcher, "El Catcher inicia el agarre y bloquea al jugador")
+	_comprobar(catcher.estado_actual == catcher.Estado.GRAB_ATTEMPT and jugador._secuestrador_actual == null, "El Catcher inicia grab sin capturar inmediatamente al jugador")
+	jugador.global_position = Vector3(-3, 0.1, 0)
+	await _esperar_fisica(75)
+	_comprobar(jugador._secuestrador_actual == null and catcher.estado_actual != catcher.Estado.HOLDING, "Un jugador desplazado fuera del área no es capturado")
 	catcher.recibir_dano_fisico()
-	_comprobar(jugador._secuestrador_actual == null and catcher.estado_actual == catcher.Estado.STUNNED and catcher.anim_player.current_animation == "hit1", "Un golpe durante el agarre libera al jugador")
+	_comprobar(catcher.estado_actual == catcher.Estado.STUNNED and catcher.anim_player.current_animation == "hit1", "Un golpe aturde al Catcher")
 	catcher.recibir_dano_fisico()
 	_comprobar(catcher.anim_player.current_animation == "hit2", "El Catcher alterna las animaciones de daño")
 	catcher.hp_actual = catcher.hp_maximo
-	catcher.estado_actual = catcher.Estado.CHASE
-	catcher._on_area_agarre_body_entered(jugador)
-	catcher._on_anim_finished("grab")
+	var capturado := await _capturar(catcher, jugador)
+	_comprobar(capturado and jugador._secuestrador_actual == catcher, "El Catcher captura al jugador durante grab y pasa a hold")
 	var pared := _crear_pared(mundo, Vector3(2.0, 1.5, 0), Vector3(0.5, 3.0, 3.0))
 	catcher.global_position = Vector3(1.0, 0.1, 0)
 	catcher.direccion_huida = Vector3.RIGHT
-	await _esperar_fisica(2)
-	_comprobar(catcher.estado_actual == catcher.Estado.HOLDING and catcher.direccion_huida.x < 0.0, "El Catcher cambia de dirección ante una pared mientras huye")
+	catcher.tiempo_cambio_huida = 0.0
+	await _esperar_fisica(3)
+	_comprobar(catcher.estado_actual == catcher.Estado.HOLDING and catcher._direccion_segura(catcher.direccion_huida, catcher.vel_secuestro), "El Catcher busca una ruta segura ante una pared")
 	pared.queue_free()
 	await _esperar_fisica(2)
-	catcher.global_position = Vector3(4.0, 0.1, 0)
+	catcher.global_position = Vector3(3.4, 0.1, 0)
+	catcher.velocity = Vector3.ZERO
 	catcher.direccion_huida = Vector3.RIGHT
-	await _esperar_fisica(3)
-	_comprobar(catcher.estado_actual == catcher.Estado.THROWING and catcher.global_position.x < 4.7, "El Catcher se detiene y prepara el lanzamiento antes del borde")
-	catcher._on_anim_finished("throw")
+	catcher.tiempo_cambio_huida = 10.0
+	catcher.tiempo_huida = 0.0
+	for i in 60:
+		await physics_frame
+		if catcher.estado_actual == catcher.Estado.THROWING:
+			break
+	_comprobar(catcher.estado_actual == catcher.Estado.THROWING and catcher.global_position.x > 3.4 and catcher.global_position.x < 4.2, "El Catcher se aproxima al borde y prepara el lanzamiento sin caerse")
+	await _esperar_fisica(30)
 	_comprobar(jugador._secuestrador_actual == null and jugador.ultimo_impulso.length() > 5.0, "El lanzamiento libera al jugador con impulso")
-	catcher.estado_actual = catcher.Estado.CHASE
-	catcher._on_area_agarre_body_entered(jugador)
+	capturado = await _capturar(catcher, jugador)
+	catcher.recibir_golpe_suelo()
+	_comprobar(capturado and jugador._secuestrador_actual == null and catcher.hp_actual == catcher.hp_maximo - 1 and catcher.estado_actual == catcher.Estado.STUNNED and catcher.anim_player.current_animation == "stomp", "Un pisotón durante la huida libera al jugador y aturde al Catcher")
+	catcher.hp_actual = catcher.hp_maximo
+	capturado = await _capturar(catcher, jugador)
 	catcher.soltar_por_forcejeo()
-	_comprobar(jugador._secuestrador_actual == null and catcher.estado_actual == catcher.Estado.STUNNED, "El forcejeo libera al jugador durante el intento de agarre")
-	catcher.estado_actual = catcher.Estado.CHASE
-	catcher._on_area_agarre_body_entered(jugador)
-	catcher._on_anim_finished("grab")
-	catcher.estado_actual = catcher.Estado.THROWING
+	_comprobar(capturado and jugador._secuestrador_actual == null and catcher.estado_actual == catcher.Estado.STUNNED and catcher.anim_player.current_animation == "realese", "El forcejeo libera al jugador y reproduce realese")
+	capturado = await _capturar(catcher, jugador)
+	catcher._iniciar_lanzamiento()
 	catcher.hp_actual = 1
 	catcher.recibir_dano_fisico()
-	_comprobar(jugador._secuestrador_actual == null and catcher.hp_actual == 0, "Un golpe mortal durante el lanzamiento libera al jugador")
-	await create_timer(0.6).timeout
-	_comprobar(not is_instance_valid(catcher), "El Catcher se elimina tras el plazo provisional de muerte")
+	_comprobar(capturado and jugador._secuestrador_actual == null and catcher.hp_actual == 0 and catcher.estado_actual == catcher.Estado.DEAD and catcher.anim_player.current_animation == "dead", "Un golpe mortal libera al jugador y reproduce dead")
+	await create_timer(0.5).timeout
+	_comprobar(is_instance_valid(catcher), "El Catcher permanece mientras se reproduce su animación de muerte")
+	await create_timer(0.8).timeout
+	_comprobar(not is_instance_valid(catcher), "El Catcher se elimina tras completar la animación de muerte")
 	jugador.queue_free()
 	await _esperar_fisica(2)
 
@@ -255,18 +286,21 @@ func _ejecutar() -> void:
 		await physics_frame
 		recorrido_idle = maxf(recorrido_idle, Vector2(mago.global_position.x, mago.global_position.z).length())
 	_comprobar(recorrido_idle > 0.2 and recorrido_idle < 2.5, "El mago flota y se desplaza cerca de su posición inicial sin atacar")
-	jugador_mago.global_position = Vector3(0, 0, -8)
 	mago.global_position = Vector3(4, 2, 0)
-	_comprobar(not mago._direccion_vuelo_segura(Vector3.RIGHT) and mago._direccion_vuelo_segura(Vector3.LEFT), "El mago detecta suelo seguro bajo su trayectoria de vuelo")
+	_comprobar(mago._direccion_vuelo_segura(Vector3.RIGHT), "El mago puede volar hacia un precipicio libre de obstáculos")
+	mago.destino_idle = Vector3(7, 2, 0)
+	await _esperar_fisica(150)
+	_comprobar(mago.global_position.x > 5.0 and mago.global_position.y > 1.5, "El mago vuela sobre el borde sin caer")
+	jugador_mago.global_position = Vector3(0, 0, -8)
+	mago.global_position = Vector3(0, 2, 0)
+	mago.velocity = Vector3.ZERO
+	mago._on_jugador_detectado(jugador_mago)
 	mago.timer_ataque.wait_time = 1000.0
 	mago.timer_ataque.start()
 	var posicion_mago: Vector3 = mago.global_position
-	var mago_en_suelo := true
 	for i in 240:
 		await physics_frame
-		if absf(mago.global_position.x) >= 5.0 or absf(mago.global_position.z) >= 5.0:
-			mago_en_suelo = false
-	_comprobar(mago_en_suelo and mago.global_position.distance_to(posicion_mago) > 0.2, "El mago se mueve durante el combate sin abandonar la plataforma")
+	_comprobar(mago.global_position.distance_to(posicion_mago) > 0.2 and mago.global_position.y > 1.5, "El mago se mueve durante el combate sin perder altura")
 	mago.global_position = Vector3(0, 2, 0)
 	mago.velocity = Vector3.ZERO
 	mago._cambiar_estado(mago.Estado.IDLE, "idle")
@@ -275,7 +309,7 @@ func _ejecutar() -> void:
 	await create_timer(0.5).timeout
 	mago._cambiar_estado(mago.Estado.COMBATE, "levitate")
 	mago._iniciar_carga()
-	await create_timer(1.1).timeout
+	await create_timer(0.9).timeout
 	_comprobar(mago.estado_actual == mago.Estado.CARGANDO and mundo.get_node_or_null("BolaFuego") == null, "Una carga interrumpida no dispara durante una carga posterior")
 	await create_timer(1.0).timeout
 	var bola = mundo.get_node_or_null("BolaFuego")
@@ -353,6 +387,16 @@ func _ejecutar() -> void:
 	libelula.recibir_dano_fisico()
 	await _esperar_fisica(315)
 	_comprobar(not is_instance_valid(libelula), "Una libélula sin suelo se elimina tras el límite de seguridad")
+
+	catcher = _crear_enemigo(mundo, "res://catcher.tscn", Vector3(0, 10, 0))
+	catcher.hp_actual = 1
+	var aterrizaje_catcher := [false]
+	catcher.tree_exiting.connect(func() -> void: aterrizaje_catcher[0] = catcher.is_on_floor())
+	catcher.recibir_dano_fisico()
+	await _esperar_fisica(60)
+	_comprobar(is_instance_valid(catcher) and catcher.animacion_muerte_terminada and catcher.global_position.y > 0.1, "El Catcher espera el aterrizaje si dead termina en el aire")
+	await _esperar_fisica(60)
+	_comprobar(not is_instance_valid(catcher) and aterrizaje_catcher[0], "El Catcher aterriza antes de desaparecer")
 	mundo.queue_free()
 	await process_frame
 	print("Fallos: ", fallos)

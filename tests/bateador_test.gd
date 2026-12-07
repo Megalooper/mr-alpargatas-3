@@ -34,12 +34,15 @@ func _preparar_ataque(enemigo: CharacterBody3D) -> void:
 	enemigo.global_position = Vector3.ZERO
 	enemigo.velocity = Vector3.ZERO
 	enemigo.rotation = Vector3.ZERO
+	enemigo.anim_player.stop()
 	enemigo._iniciar_carga()
 
 func _golpear(enemigo: CharacterBody3D) -> void:
-	enemigo.tiempo_estado = enemigo.tiempo_carga
 	enemigo.set_physics_process(true)
-	await _esperar_fisica(16)
+	for i in 180:
+		await physics_frame
+		if enemigo.estado_actual == enemigo.Estado.RECUPERACION:
+			break
 	enemigo.set_physics_process(false)
 
 func _ejecutar() -> void:
@@ -98,21 +101,22 @@ func _ejecutar() -> void:
 	jugador.global_position = Vector3(0, 0.1, -1.7)
 	jugador.velocity = Vector3.ZERO
 	await _esperar_fisica(15)
+	_preparar_ataque(bateador)
+	bateador.set_physics_process(true)
+	await _esperar_fisica(17)
 	var salto := InputEventAction.new()
 	salto.action = "jump"
 	salto.pressed = true
 	Input.parse_input_event(salto)
 	Input.flush_buffered_events()
-	var salto_alto := false
-	for i in 50:
-		await physics_frame
-		if jugador.global_position.y > 1.2:
-			salto_alto = true
-			break
-	_preparar_ataque(bateador)
-	await _esperar_fisica(2)
 	vida_jugador = jugador.current_hp
-	await _golpear(bateador)
+	var salto_alto := false
+	for i in 100:
+		await physics_frame
+		salto_alto = salto_alto or jugador.global_position.y > 1.2
+		if bateador.estado_actual == bateador.Estado.RECUPERACION:
+			break
+	bateador.set_physics_process(false)
 	_comprobar(salto_alto and jugador.current_hp == vida_jugador, "Un salto suficiente esquiva el batazo con la colisión real")
 	salto = InputEventAction.new()
 	salto.action = "jump"
@@ -192,6 +196,18 @@ func _ejecutar() -> void:
 	await _esperar_fisica(3)
 	await _golpear(bateador)
 	_comprobar(blanco.vida == 9, "El mismo batazo solo aplica daño una vez incluso sin invulnerabilidad")
+	blanco.global_position = Vector3(0, 0.1, -5)
+	_preparar_ataque(bateador)
+	bateador.set_physics_process(true)
+	for i in 180:
+		await physics_frame
+		if bateador.estado_actual == bateador.Estado.RECUPERACION:
+			break
+	blanco.global_position = Vector3(0, 0.1, -1.7)
+	await _esperar_fisica(4)
+	_comprobar(bateador.anim_player.current_animation == "attack" and blanco.vida == 9, "La parte final del ataque continúa sin hacer daño")
+	await _esperar_fisica(80)
+	_comprobar(blanco.vida == 9, "Entrar después del barrido no provoca daño tardío")
 	blanco.queue_free()
 	await _esperar_fisica(2)
 	bateador.global_position = Vector3(4.0, 0.1, 0)
@@ -203,7 +219,7 @@ func _ejecutar() -> void:
 	await _esperar_fisica(180)
 	_comprobar(bateador.global_position.y > -0.5 and absf(bateador.global_position.x) < 6.0 and absf(bateador.global_position.z) < 6.0, "El Bateador patrulla sin caerse de la plataforma")
 	bateador.set_physics_process(false)
-	bateador.global_position = Vector3(0, 5, 0)
+	bateador.global_position = Vector3(0, 45, 0)
 	bateador.velocity = Vector3.ZERO
 	bateador.vida_actual = 1
 	bateador.estado_actual = bateador.Estado.RECUPERACION
@@ -213,12 +229,61 @@ func _ejecutar() -> void:
 		aterrizaje[1] = bateador.global_position.y
 	)
 	bateador.recibir_dano_fisico()
-	_comprobar(bateador.estado_actual == bateador.Estado.DEAD and bateador.anim_player.current_animation == "hit2", "Un golpe mortal desactiva el combate y alterna la animación")
+	_comprobar(bateador.estado_actual == bateador.Estado.DEAD and bateador.anim_player.current_animation == "dead1", "Un golpe mortal reproduce dead1 y desactiva el combate")
 	bateador.set_physics_process(true)
-	await _esperar_fisica(35)
-	_comprobar(is_instance_valid(bateador) and bateador.animacion_muerte_terminada and bateador.global_position.y > 0.1 and bateador.global_position.y < 5.0, "El Bateador sigue cayendo si la animación termina antes del aterrizaje")
-	await _esperar_fisica(50)
+	await _esperar_fisica(125)
+	_comprobar(is_instance_valid(bateador) and bateador.animacion_muerte_terminada and bateador.global_position.y > 0.1 and bateador.global_position.y < 45.0, "El Bateador sigue cayendo si la animación termina antes del aterrizaje")
+	await _esperar_fisica(100)
 	_comprobar(not is_instance_valid(bateador) and aterrizaje[0] and aterrizaje[1] > -0.1, "El Bateador se elimina después de tocar el suelo")
+
+	var pisable = _instanciar("res://bateador.tscn")
+	if pisable == null:
+		return
+	pisable.position = Vector3.ZERO
+	mundo.add_child(pisable)
+	jugador.global_position = Vector3(0, 2.5, 0)
+	jugador.velocity = Vector3(0, -2, 0)
+	jugador._gp_state = 0
+	jugador.set_physics_process(true)
+	pisable._iniciar_carga()
+	var reboto := false
+	for i in 80:
+		await physics_frame
+		if pisable.estado_actual == pisable.Estado.REBOTE:
+			reboto = true
+			break
+	_comprobar(reboto and pisable.vida_actual == pisable.vida_maxima and pisable.anim_player.current_animation == "bounce" and jugador.velocity.y > 0.0, "Una caída normal interrumpe la carga y rebota sin dañar al Bateador")
+	await _esperar_fisica(40)
+	_comprobar(pisable.estado_actual != pisable.Estado.REBOTE, "El Bateador termina la animación bounce y recupera su comportamiento")
+
+	jugador.set_physics_process(false)
+	jugador.global_position = Vector3(0, 2.5, 0)
+	jugador.velocity = Vector3(0, -1, 0)
+	jugador._apagar_hitboxes()
+	jugador._gp_state = 2
+	jugador._shape_pisoton.disabled = false
+	pisable.global_position = Vector3.ZERO
+	pisable.velocity = Vector3.ZERO
+	pisable._iniciar_carga()
+	jugador.set_physics_process(true)
+	var piso_fuerte := false
+	for i in 90:
+		await physics_frame
+		if pisable.estado_actual == pisable.Estado.STUNNED:
+			piso_fuerte = true
+			break
+	_comprobar(piso_fuerte and pisable.vida_actual == pisable.vida_maxima - 1 and pisable.anim_player.current_animation == "stomp", "El golpe contra el suelo real interrumpe la carga y causa un punto con stomp")
+	await _esperar_fisica(15)
+	_comprobar(pisable.vida_actual == pisable.vida_maxima - 1, "Una misma caída fuerte no causa daño repetido")
+	jugador.set_physics_process(false)
+	jugador._gp_state = 0
+	jugador._apagar_hitboxes()
+	pisable.vida_actual = 1
+	pisable._iniciar_carga()
+	pisable.recibir_golpe_suelo()
+	_comprobar(pisable.estado_actual == pisable.Estado.DEAD and pisable.anim_player.current_animation == "stomp", "Un pisotón mortal reproduce stomp sin pasar por dead1")
+	await _esperar_fisica(60)
+	_comprobar(not is_instance_valid(pisable), "El Bateador desaparece al terminar stomp mortal")
 
 	mundo.queue_free()
 	await process_frame

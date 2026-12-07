@@ -1,5 +1,7 @@
 extends Marker3D
 
+const EfectoDesaparicion = preload("res://efecto_desaparicion.gd")
+
 @export_category("Configuración del Nido")
 @export var enemigo_escena: PackedScene 
 @export var tiempo_spawn: float = 4.0 
@@ -45,7 +47,7 @@ func _limpiar_sapos_huerfanos() -> void:
 	print("🧹 SPAWNER: Jugador muy lejos. ¡Thanos Snap a los sapos!")
 	for sapo in sapos_paridos:
 		if is_instance_valid(sapo):
-			sapo.queue_free()
+			EfectoDesaparicion.eliminar(sapo)
 	
 	# No hace falta resetear "enemigos_vivos" aquí, porque el queue_free() 
 	# activa el "tree_exited" y la función de abajo hace la matemática sola.

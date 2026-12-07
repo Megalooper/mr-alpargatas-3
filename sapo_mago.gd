@@ -1,5 +1,7 @@
 extends CharacterBody3D
 
+const EfectoDesaparicion = preload("res://efecto_desaparicion.gd")
+
 const TerrenoSeguro = preload("res://terreno_seguro.gd")
 
 # =========================================================
@@ -16,6 +18,8 @@ var estado_actual: Estado = Estado.IDLE
 @export var velocidad_vuelo: float = 4.0
 @export var velocidad_rotacion: float = 6.0
 @export var distancia_mantener: float = 8.0 
+@export var radio_persecucion: float = 16.0
+@export var velocidad_regreso: float = 6.0
 
 # =========================================================
 # VIDA Y COMBATE
@@ -28,6 +32,10 @@ var es_invulnerable: bool = false
 @export_category("Ataque y Magia")
 @export var bola_fuego_escena: PackedScene 
 @export var cooldown_disparo: float = 3.0
+@export var tiempo_carga: float = 1.2
+@export var tiempo_carga_rafaga: float = 1.7
+@export var intervalo_rafaga: float = 0.35
+@export var duracion_mareo: float = 4.0
 
 # =========================================================
 # NODOS (REFERENCIAS)
@@ -49,6 +57,12 @@ var pos_inicial: Vector3 = Vector3.ZERO
 var destino_idle: Vector3 = Vector3.ZERO
 var espera_idle := 0.0
 var revision_estado := 0
+var sentido_orbita := 1.0
+var tiempo_orbita := 0.0
+var siguiente_rafaga := false
+var destino_aterrizaje: Variant = null
+var tiempo_regreso := 0.0
+var tiempo_mareo := 0.0
 
 func _ready() -> void:
 	vida_actual = vida_maxima
@@ -136,15 +150,24 @@ func _estado_combate(delta: float) -> void:
 	dir_hacia_jugador.y = 0 
 	dir_hacia_jugador = dir_hacia_jugador.normalized()
 	
-	var distancia = global_position.distance_to(objetivo.global_position)
+	var distancia := Vector2(global_position.x - objetivo.global_position.x, global_position.z - objetivo.global_position.z).length()
 	var dir_movimiento = Vector3.ZERO
 	
-	if distancia < distancia_mantener:
-		dir_movimiento = -dir_hacia_jugador 
+	if distancia < distancia_mantener - 1.0:
+		dir_movimiento = -dir_hacia_jugador
+	elif distancia > distancia_mantener + 2.0:
+		dir_movimiento = dir_hacia_jugador
 		
-	var dir_orbita = dir_hacia_jugador.cross(Vector3.UP).normalized()
+	tiempo_orbita -= delta
+	if tiempo_orbita <= 0.0:
+		sentido_orbita *= -1.0
+		tiempo_orbita = randf_range(2.5, 4.0)
+	var dir_orbita = dir_hacia_jugador.cross(Vector3.UP).normalized() * sentido_orbita
 	dir_movimiento = (dir_movimiento + (dir_orbita * 0.8)).normalized()
-	
+	var desde_inicio := Vector3(global_position.x - pos_inicial.x, 0.0, global_position.z - pos_inicial.z)
+	if desde_inicio.length() > radio_persecucion:
+		dir_movimiento = -desde_inicio.normalized()
+
 	if not _direccion_vuelo_segura(dir_movimiento):
 		var alternativa = -dir_orbita
 		if distancia < distancia_mantener:
@@ -157,19 +180,46 @@ func _estado_combate(delta: float) -> void:
 	velocity.y = (altura_vuelo_base - global_position.y) * 4.0
 
 func _estado_cargando(delta: float) -> void:
-	_procesar_flotacion(delta, 8.0, 0.1) 
+	_procesar_flotacion(delta, 12.0 if siguiente_rafaga else 8.0, 0.2 if siguiente_rafaga else 0.1)
 	velocity = Vector3.ZERO 
 	velocity.y = (altura_vuelo_base - global_position.y) * 4.0
 	
 	if is_instance_valid(objetivo):
 		_mirar_hacia_objetivo(delta)
+	else:
+		_cambiar_estado(Estado.IDLE, "idle")
+		timer_ataque.stop()
 
 func _estado_mareado(delta: float) -> void:
+	if destino_aterrizaje != null:
+		tiempo_regreso += delta
+		var direccion := Vector3(destino_aterrizaje.x - global_position.x, 0.0, destino_aterrizaje.z - global_position.z)
+		if direccion.length() > 0.35 and tiempo_regreso < 8.0:
+			_mover_vuelo(direccion.normalized(), velocidad_regreso, delta)
+			velocity.y = 0.0
+			return
+		if direccion.length() > 0.35:
+			push_warning("SapoMago: no pudo regresar a una plataforma; se recuperará en el aire.")
+			destino_aterrizaje = null
+			tiempo_mareo = duracion_mareo
+			velocity = Vector3.ZERO
+		else:
+			destino_aterrizaje = null
+			velocity.x = 0.0
+			velocity.z = 0.0
+	if tiempo_mareo > 0.0:
+		velocity = Vector3.ZERO
+		tiempo_mareo -= delta
+		if tiempo_mareo <= 0.0 and vida_actual > 0:
+			_cambiar_estado(Estado.COMBATE if is_instance_valid(objetivo) else Estado.IDLE, "levitate" if is_instance_valid(objetivo) else "idle")
+		return
 	if not is_on_floor():
 		velocity.y -= gravedad * delta
 	else:
 		velocity.x = move_toward(velocity.x, 0, 8.0 * delta)
 		velocity.z = move_toward(velocity.z, 0, 8.0 * delta)
+		if vida_actual > 0:
+			tiempo_mareo = duracion_mareo
 		
 	if malla_visual:
 		malla_visual.position.y = lerp(malla_visual.position.y, pos_inicio_malla, 10.0 * delta)
@@ -193,7 +243,37 @@ func _mirar_hacia_objetivo(delta: float) -> void:
 func _direccion_vuelo_segura(direccion: Vector3) -> bool:
 	if direccion.is_zero_approx():
 		return false
-	return TerrenoSeguro.trayecto_seguro(self, direccion, maxf(1.0, velocidad_vuelo * 0.4), 0.45, 8.0) and not TerrenoSeguro.tiene_pared(self, direccion, 1.0)
+	return not TerrenoSeguro.tiene_pared(self, direccion, 1.0)
+
+
+func _buscar_aterrizaje() -> Variant:
+	var espacio := get_world_3d().direct_space_state
+	var excluir: Array[RID] = [get_rid()]
+	for jugador in get_tree().get_nodes_in_group("Player"):
+		if jugador is CollisionObject3D:
+			excluir.append(jugador.get_rid())
+	for radio in [0.0, 2.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0]:
+		var muestras := 1 if radio == 0.0 else 16
+		for i in muestras:
+			var angulo := TAU * i / muestras
+			var centro: Vector3 = global_position + Vector3(cos(angulo), 0.0, sin(angulo)) * radio
+			var suelo_valido := true
+			var altura := 0.0
+			for offset in [Vector3.ZERO, Vector3(0.6, 0, 0), Vector3(-0.6, 0, 0), Vector3(0, 0, 0.6), Vector3(0, 0, -0.6)]:
+				var inicio: Vector3 = centro + offset + Vector3.UP
+				var consulta := PhysicsRayQueryParameters3D.create(inicio, inicio + Vector3.DOWN * 40.0, collision_mask, excluir)
+				var resultado := espacio.intersect_ray(consulta)
+				if resultado.is_empty() or resultado.collider is CharacterBody3D or resultado.normal.dot(Vector3.UP) < cos(floor_max_angle):
+					suelo_valido = false
+					break
+				if offset == Vector3.ZERO:
+					altura = resultado.position.y
+				elif absf(resultado.position.y - altura) > 0.5:
+					suelo_valido = false
+					break
+			if suelo_valido:
+				return centro
+	return null
 
 func _mover_vuelo(direccion: Vector3, rapidez: float, delta: float) -> void:
 	var actual := Vector3(velocity.x, 0.0, velocity.z)
@@ -226,7 +306,7 @@ func _iniciar_carga() -> void:
 	timer_ataque.stop() 
 	var revision := revision_estado
 	
-	await get_tree().create_timer(1.5).timeout
+	await get_tree().create_timer(tiempo_carga_rafaga if siguiente_rafaga else tiempo_carga, false).timeout
 	if estado_actual == Estado.CARGANDO and revision == revision_estado:
 		_ejecutar_disparo(revision)
 
@@ -243,7 +323,7 @@ func _ejecutar_disparo(revision: int) -> void:
 		anim_player.play("attack", 0.1) 
 		anim_player.queue("levitate")
 	
-	await get_tree().create_timer(0.4).timeout
+	await get_tree().create_timer(0.4, false).timeout
 	
 	if estado_actual != Estado.CARGANDO or revision != revision_estado:
 		return
@@ -251,14 +331,20 @@ func _ejecutar_disparo(revision: int) -> void:
 		_cambiar_estado(Estado.IDLE, "idle")
 		return
 	
-	var proyectil = bola_fuego_escena.instantiate()
-	get_parent().add_child(proyectil) 
-	proyectil.global_position = global_position - (global_transform.basis.z * 1.5)
-	
-	var centro_jugador = objetivo.global_position + Vector3(0, 1.0, 0)
-	proyectil.direccion = proyectil.global_position.direction_to(centro_jugador).normalized()
-	proyectil.objetivo_actual = objetivo
-	proyectil.creador = self
+	var cantidad := 3 if siguiente_rafaga else 1
+	siguiente_rafaga = not siguiente_rafaga
+	for i in cantidad:
+		if estado_actual != Estado.CARGANDO or revision != revision_estado or not is_instance_valid(objetivo):
+			return
+		var proyectil = bola_fuego_escena.instantiate()
+		get_parent().add_child(proyectil)
+		proyectil.global_position = global_position - (global_transform.basis.z * 1.5)
+		var centro_jugador = objetivo.global_position + Vector3(0, 1.0, 0)
+		proyectil.direccion = proyectil.global_position.direction_to(centro_jugador).normalized()
+		proyectil.objetivo_actual = objetivo
+		proyectil.creador = self
+		if i < cantidad - 1:
+			await get_tree().create_timer(intervalo_rafaga, false).timeout
 	
 	revision_estado += 1
 	estado_actual = Estado.COMBATE
@@ -285,7 +371,7 @@ func recibir_dano_fisico() -> void:
 			print("🩸 MAGO: ¡Me reventaste la costilla! Me queda ", vida_actual, " de vida.")
 			_cambiar_estado(Estado.COMBATE, "levitate")
 			
-		await get_tree().create_timer(1.0).timeout
+		await get_tree().create_timer(1.0, false).timeout
 		es_invulnerable = false
 
 func aturdir(fue_por_patada: bool = false) -> void:
@@ -296,27 +382,25 @@ func aturdir(fue_por_patada: bool = false) -> void:
 		
 	_cambiar_estado(Estado.MAREADO, "hitstun") 
 	timer_ataque.stop()
-	velocity.x = 0.0
-	velocity.z = 0.0
-	var revision := revision_estado
-	
-	await get_tree().create_timer(4.0).timeout
-	if estado_actual == Estado.MAREADO and vida_actual > 0 and revision == revision_estado:
-		print("🐸 MAGO: Me sacudí el polvo. ¡Voy por ti!")
-		if is_instance_valid(objetivo):
-			_cambiar_estado(Estado.COMBATE, "levitate")
-		else:
-			_cambiar_estado(Estado.IDLE, "idle")
+	velocity = Vector3.ZERO
+	destino_aterrizaje = _buscar_aterrizaje()
+	tiempo_regreso = 0.0
+	tiempo_mareo = 0.0
+	if destino_aterrizaje == null:
+		push_warning("SapoMago: no encontró una plataforma; se recuperará en el aire.")
+		tiempo_mareo = duracion_mareo
 
 func morir() -> void:
 	print("☠️ MAGO: Me fuí pal hueco...")
 	_cambiar_estado(Estado.MAREADO, "dead") 
+	destino_aterrizaje = null
+	tiempo_mareo = 0.0
 	timer_ataque.stop()
 	$HurtBox/CollisionShape3D.set_deferred("disabled", true)
 	$ZonaDeteccion/CollisionShape3D.set_deferred("disabled", true)
 	
-	await get_tree().create_timer(3.0).timeout
-	queue_free()
+	await get_tree().create_timer(3.0, false).timeout
+	EfectoDesaparicion.eliminar(self)
 
 # =========================================================
 # SEÑALES DEL RADAR

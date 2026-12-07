@@ -1,5 +1,7 @@
 extends CharacterBody3D
 
+const EfectoDesaparicion = preload("res://efecto_desaparicion.gd")
+
 enum Estado { WANDER, NOTICE, CHASE, ATTACK, STUNNED, DEAD }
 var estado_actual = Estado.WANDER
 
@@ -64,10 +66,10 @@ func _physics_process(delta: float) -> void:
 	if estado_actual == Estado.DEAD:
 		tiempo_muerte += delta
 		if animacion_muerte_terminada and is_on_floor():
-			queue_free()
+			EfectoDesaparicion.eliminar(self)
 		elif animacion_muerte_terminada and tiempo_muerte >= 5.0 and not is_on_floor():
 			push_warning("La libélula murió sin encontrar suelo; se elimina para evitar una caída indefinida.")
-			queue_free()
+			EfectoDesaparicion.eliminar(self)
 
 func _frenar(delta: float) -> void:
 	velocity = velocity.lerp(Vector3.ZERO, 1.0 - exp(-5.0 * delta))

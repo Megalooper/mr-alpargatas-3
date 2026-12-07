@@ -1,4 +1,4 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://bateador.gd" id="1_script"]
 [ext_resource type="PackedScene" path="res://bateador.blend" id="2_modelo"]
@@ -18,6 +18,9 @@ radius = 10.0
 height = 0.55
 radius = 2.4
 
+[sub_resource type="BoxShape3D" id="Box_cabeza"]
+size = Vector3(0.9, 0.3, 0.9)
+
 [node name="Bateador" type="CharacterBody3D"]
 script = ExtResource("1_script")
 
@@ -33,6 +36,12 @@ shape = SubResource("Capsule_cuerpo")
 [node name="CollisionShape3D" type="CollisionShape3D" parent="HurtBox"]
 position = Vector3(0, 0.65, 0)
 shape = SubResource("Capsule_hurtbox")
+
+[node name="ZonaCabeza" type="Area3D" parent="."]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="ZonaCabeza"]
+position = Vector3(0, 1.15, 0)
+shape = SubResource("Box_cabeza")
 
 [node name="ZonaVision" type="Area3D" parent="."]
 

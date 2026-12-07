@@ -7,6 +7,7 @@ extends CharacterBody3D
 @export var move_speed := 8.0
 @export var crouch_waddle_speed := 1.0 
 @export var acceleration := 20.0
+@export_range(0.1, 3.0, 0.05) var tiempo_aceleracion_carrera := 0.7
 @export var rotation_speed := 12.0
 @export var jump_velocity := 5.0
 @export var fall_gravity_multiplier := 1.75
@@ -71,6 +72,7 @@ extends CharacterBody3D
 var _last_movement_direction := Vector3.BACK
 var _was_on_floor := true
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+var _progreso_aceleracion := 0.0
 
 var _floor_stable_frames := 0
 var _floor_stable_required := 3
@@ -159,6 +161,7 @@ var _gp_fail_safe_timer := 0
 @onready var _skin: Node3D = %Sophia_Skin
 @onready var _anim_player: AnimationPlayer = _skin.get_node("AnimationPlayer")
 @onready var _collision_shape: CollisionShape3D = $CollisionShape3D 
+@onready var _particulas_carrera: GPUParticles3D = $ParticulasCarrera
 
 @onready var _hitbox_area: Area3D = $HitboxGolpe
 @onready var _shape_adelante: CollisionShape3D = $HitboxGolpe/ShapeAdelante
@@ -170,6 +173,7 @@ var _gp_fail_safe_timer := 0
 # SISTEMA DE SECUESTRO (CATCHER)
 # ======================
 var _secuestrador_actual: Node3D = null
+var _atacante_agarre: Node3D = null
 var _masheo_secuestro := 0
 const MASHEO_REQUERIDO := 10 # Las veces que tienes que machacar el botón
 # ======================
@@ -223,13 +227,17 @@ func _input(event: InputEvent) -> void:
 		if event.is_action_pressed("kick") or event.is_action_pressed("jump") or event.is_action_pressed("kickspin"):
 			_masheo_secuestro += 1
 			print("Forcejeando: ", _masheo_secuestro) # El chismoso para la consola
+			if _secuestrador_actual.has_method("registrar_forcejeo"):
+				_secuestrador_actual.registrar_forcejeo(_masheo_secuestro)
 			
 			# Efecto visual de forcejeo (vibra un poquito)
 			_skin.position.x = randf_range(-0.1, 0.1)
 			_skin.position.z = randf_range(-0.1, 0.1)
 			
-			# Bajamos a 5 para hacer la prueba de que sí funciona
-			if _masheo_secuestro >= 5: 
+			var pulsaciones_necesarias := 5
+			if _secuestrador_actual.has_method("get_pulsaciones_escape"):
+				pulsaciones_necesarias = _secuestrador_actual.get_pulsaciones_escape()
+			if _masheo_secuestro >= pulsaciones_necesarias:
 				print("¡TE SOLTASTE!")
 				if _secuestrador_actual.has_method("soltar_por_forcejeo"):
 					_secuestrador_actual.soltar_por_forcejeo()
@@ -247,6 +255,9 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	
+	var aviso_agarre := is_instance_valid(_atacante_agarre)
+	if aviso_agarre and not event.is_action_pressed("kick") and not event.is_action_pressed("kickspin"):
+		return
 	if _gp_state > 0: return
 
 	if event.is_action_pressed("jump") and not event.is_echo() and not _is_kicking and not _is_crouch_kicking and not _is_kickspinning and _invulnerability_timer <= 0.0:
@@ -255,7 +266,7 @@ func _input(event: InputEvent) -> void:
 	var long_jump_lockout := _is_long_jumping and _long_jump_lock_timer > (long_jump_lock_frames / 2)
 	
 	# BUG 3 FIX: Nerfeo de Hitstun. No puede atacar si le acaban de pegar (primeros 0.5s)
-	if event.is_action_pressed("kick") and not long_jump_lockout and _invulnerability_timer < 0.5:
+	if event.is_action_pressed("kick") and (aviso_agarre or (not long_jump_lockout and _invulnerability_timer < 0.5)):
 		if _is_crouch_kicking and _crouch_kick_frames >= 15:
 			_is_crouch_kicking = false
 			_kick_is_from_crouch_cancel = true 
@@ -269,10 +280,10 @@ func _input(event: InputEvent) -> void:
 
 		if _is_kicking:
 			if _combo_paso < 3: _combo_buffer = true
-		elif not _is_crouch_kicking and _kick_cooldown_timer <= 0:
+		elif not _is_crouch_kicking and (_kick_cooldown_timer <= 0 or aviso_agarre):
 			if not is_on_floor():
 				# FIX: Libertad aérea total. Mientras no pase de 3 patadas, puede golpear cuando quiera.
-				if _back_crouch_kick_count < 3: 
+				if _back_crouch_kick_count < 3 or aviso_agarre:
 					_kick_is_from_crouch_cancel = false
 					_start_kick()
 			else:
@@ -463,6 +474,7 @@ func _physics_process(delta: float) -> void:
 	_handle_camera_shake(delta)
 	
 	if _is_dead:
+		_particulas_carrera.emitting = false
 		velocity.x = lerp(velocity.x, 0.0, 5.0 * delta)
 		velocity.z = lerp(velocity.z, 0.0, 5.0 * delta)
 		if not is_on_floor():
@@ -486,6 +498,7 @@ func _physics_process(delta: float) -> void:
 			_patada_desbloqueada = false
 
 	if _gp_state > 0:
+		_particulas_carrera.emitting = false
 		_process_ground_pound(delta)
 		_procesar_dano_hitbox()
 		_actualizar_invulnerabilidad(delta)
@@ -504,6 +517,7 @@ func _physics_process(delta: float) -> void:
 	if _kick_cooldown_timer > 0: _kick_cooldown_timer -= 1
 
 	if _respawn_lock_frames > 0:
+		_particulas_carrera.emitting = false
 		var progress := float(_respawn_total_frames - _respawn_lock_frames) / _respawn_total_frames
 		progress = clamp(progress, 0.0, 1.0)
 		_respawn_lock_frames -= 1
@@ -512,7 +526,8 @@ func _physics_process(delta: float) -> void:
 		return
 
 	# --- Crouch Logic ---
-	if Input.is_action_pressed("crouch") and is_on_floor():
+	var aviso_agarre := is_instance_valid(_atacante_agarre)
+	if not aviso_agarre and Input.is_action_pressed("crouch") and is_on_floor():
 		if not _is_crouching:
 			_is_crouching = true
 			_crouch_timer = 0
@@ -537,7 +552,7 @@ func _physics_process(delta: float) -> void:
 		_crouch_timer = 0
 
 	# --- Movement Direction ---
-	var raw_input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	var raw_input := Vector2.ZERO if aviso_agarre else Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var forward: Vector3 = -_camera.global_transform.basis.z
 	var right: Vector3 = _camera.global_transform.basis.x
 	forward.y = 0.0
@@ -549,6 +564,8 @@ func _physics_process(delta: float) -> void:
 		move_direction = Vector3.ZERO 
 
 	# --- Apply Movement ---
+	if aviso_agarre or _invulnerability_timer > 0.0 or _is_crouching or _is_kicking or _is_crouch_kicking or _is_kickspinning:
+		_progreso_aceleracion = 0.0
 	if _invulnerability_timer > 0:
 		velocity.x = lerp(velocity.x, 0.0, 2.0 * delta)
 		velocity.z = lerp(velocity.z, 0.0, 2.0 * delta)
@@ -567,10 +584,25 @@ func _physics_process(delta: float) -> void:
 				if _is_long_jumping and not is_on_floor(): current_accel = acceleration * long_jump_movement_nerf
 				elif _is_back_crouch_jumping and not is_on_floor(): current_target_speed *= back_crouch_movement_nerf
 				if _is_wall_sliding: current_target_speed = wall_slide_horizontal_speed
-					
-				var movement_weight = clampf(current_accel * delta, 0.0, 1.0)
-				velocity.x = lerp(velocity.x, move_direction.x * current_target_speed, movement_weight)
-				velocity.z = lerp(velocity.z, move_direction.z * current_target_speed, movement_weight)
+
+				var actual := Vector2(velocity.x, velocity.z)
+				var destino: Vector2 = Vector2(move_direction.x, move_direction.z) * current_target_speed
+				var misma_direccion := actual.length_squared() < 0.0001 or actual.dot(destino) > 0.0
+				if is_on_floor() and not aviso_agarre and not destino.is_zero_approx() and misma_direccion:
+					var duracion := maxf(tiempo_aceleracion_carrera, 0.01)
+					var progreso_anterior := _progreso_aceleracion
+					_progreso_aceleracion = minf(_progreso_aceleracion + delta / duracion, 1.0)
+					if actual.length_squared() < destino.length_squared():
+						var progreso_medio := (progreso_anterior + _progreso_aceleracion) * 0.5
+						var aceleracion_carrera := move_speed / duracion * (0.25 + 1.5 * progreso_medio)
+						actual = actual.move_toward(destino, aceleracion_carrera * delta)
+					else:
+						actual = actual.lerp(destino, clampf(current_accel * delta, 0.0, 1.0))
+				else:
+					_progreso_aceleracion = 0.0
+					actual = actual.lerp(destino, clampf(current_accel * delta, 0.0, 1.0))
+				velocity.x = actual.x
+				velocity.z = actual.y
 	elif _is_kickspinning:
 		# MAGIA TATSUMAKI: Te empuja hacia adelante sin importar lo que presiones
 		var push_dir = _last_movement_direction.normalized()
@@ -660,7 +692,7 @@ func _physics_process(delta: float) -> void:
 					_wall_cling_exhausted = true
 					_skin.position = Vector3.ZERO
 			
-			if Input.is_action_just_pressed("jump") and wall_normal != _last_wall_normal:
+			if not aviso_agarre and Input.is_action_just_pressed("jump") and wall_normal != _last_wall_normal:
 				var can_jump = _consecutive_wall_jumps < max_wall_jumps
 				if _wall_cling_exhausted:
 					if _post_cling_jumps >= 2: can_jump = false
@@ -773,7 +805,10 @@ func _physics_process(delta: float) -> void:
 			_back_crouch_kick_count = 0 # Recarga en Salto Normal
 			_anim_player.play("JUMPINGANIMATION_", 0.1)
 
+	if aviso_agarre:
+		velocity = Vector3.ZERO
 	move_and_slide()
+	_actualizar_particulas_carrera(raw_input)
 
 	# BUG 1 FIX: Solo rebotar de la pared si estamos en el aire
 	if (_is_kicking or _is_crouch_kicking) and is_on_wall() and not effective_on_floor:
@@ -804,6 +839,18 @@ func _physics_process(delta: float) -> void:
 	_procesar_dano_hitbox()
 	_was_on_floor = effective_on_floor
 
+func _actualizar_particulas_carrera(movimiento: Vector2) -> void:
+	var velocidad_horizontal := Vector2(velocity.x, velocity.z).length()
+	var correr := is_on_floor() and not movimiento.is_zero_approx() \
+		and velocidad_horizontal > 0.5 and not _is_crouching \
+		and not _is_kicking and not _is_crouch_kicking and not _is_kickspinning \
+		and _invulnerability_timer <= 0.0 and not is_instance_valid(_atacante_agarre)
+	if correr:
+		var proporcion := clampf(velocidad_horizontal / maxf(move_speed, 0.01), 0.0, 1.0)
+		_particulas_carrera.amount_ratio = lerpf(0.2, 1.0, proporcion)
+	_particulas_carrera.emitting = correr
+
+
 func _procesar_dano_hitbox() -> void:
 	if _is_kicking or _is_crouch_kicking or _is_kickspinning or _gp_state == 2:
 		if _hitbox_area:
@@ -811,11 +858,17 @@ func _procesar_dano_hitbox() -> void:
 				if area.name == "HurtBox" and not area in _enemigos_golpeados:
 					var enemigo = area.get_parent() 
 					if enemigo.has_method("recibir_dano_fisico"):
-						enemigo.recibir_dano_fisico()
+						if _gp_state == 2 and enemigo.has_method("recibir_golpe_suelo"):
+							enemigo.recibir_golpe_suelo()
+						else:
+							enemigo.recibir_dano_fisico()
 						_enemigos_golpeados.append(area)
-						
+
+
 func _die(cause: String) -> void:
 	if _is_dead: return
+	_particulas_carrera.emitting = false
+	_cancelar_aviso_agarre()
 	_is_dead = true
 	_jump_buffer_timer = 0.0
 	_reiniciar_triple_salto()
@@ -854,6 +907,7 @@ func _die(cause: String) -> void:
 # GROUND POUND LOGIC
 # ======================
 func _start_ground_pound() -> void:
+	_particulas_carrera.emitting = false
 	_reiniciar_triple_salto()
 	if _is_kicking or _is_crouch_kicking or _is_kickspinning:
 		_terminar_combo(false)
@@ -950,7 +1004,7 @@ func _reset_states() -> void:
 	_puede_cortar_salto = false
 	_patada_desbloqueada = false
 	_patada_timer = 0
-	if not _is_kickspinning:
+	if not _is_kickspinning and not is_instance_valid(_atacante_agarre):
 		_kickspin_frames = 0
 		_terminar_combo(false)
 
@@ -1003,6 +1057,9 @@ func _update_animation(move_direction: Vector3) -> void:
 # RESPAWN
 # ======================
 func _respawn() -> void:
+	_particulas_carrera.emitting = false
+	_cancelar_aviso_agarre()
+	_progreso_aceleracion = 0.0
 	_reiniciar_triple_salto()
 	if Global.hay_checkpoint: global_transform.origin = Global.respawn_pos
 	else: global_transform.origin = _spawn_position
@@ -1070,6 +1127,7 @@ func _respawn() -> void:
 func take_damage(amount: int, push_dir: Vector3) -> void:
 	if _invulnerability_timer > 0 or _respawn_lock_frames > 0 or _is_dead or _secuestrador_actual != null: return
 
+	_cancelar_aviso_agarre()
 	_jump_buffer_timer = 0.0
 	_reiniciar_triple_salto()
 	current_hp -= amount
@@ -1094,7 +1152,49 @@ func take_damage(amount: int, push_dir: Vector3) -> void:
 		_anim_player.play("hitstun", 0.1)
 		
 
+func iniciar_aviso_agarre(catcher_node: Node3D) -> bool:
+	if _is_dead or _respawn_lock_frames > 0 or _secuestrador_actual != null or is_instance_valid(_atacante_agarre) or _gp_state == 2:
+		return false
+	_particulas_carrera.emitting = false
+	_atacante_agarre = catcher_node
+	_jump_buffer_timer = 0.0
+	_reiniciar_triple_salto()
+	if _gp_state > 0:
+		_gp_state = 0
+		_shape_pisoton.set_deferred("disabled", true)
+		_enemigos_golpeados.clear()
+	velocity = Vector3.ZERO
+	var direccion := catcher_node.global_position - global_position
+	direccion.y = 0.0
+	if not direccion.is_zero_approx():
+		_last_movement_direction = direccion.normalized()
+		_skin.rotation.y = Vector3.BACK.signed_angle_to(_last_movement_direction, Vector3.UP)
+		_hitbox_area.rotation.y = _skin.rotation.y
+	return true
+
+
+func esta_en_aviso_agarre(catcher_node: Node3D) -> bool:
+	return _atacante_agarre == catcher_node
+
+
+func terminar_aviso_agarre(catcher_node: Node3D) -> void:
+	if _atacante_agarre == catcher_node:
+		_atacante_agarre = null
+
+
+func _cancelar_aviso_agarre() -> void:
+	if is_instance_valid(_atacante_agarre):
+		var catcher := _atacante_agarre
+		_atacante_agarre = null
+		if catcher.has_method("cancelar_aviso_agarre"):
+			catcher.cancelar_aviso_agarre(self)
+	else:
+		_atacante_agarre = null
+
+
 func ser_secuestrado(catcher_node: Node3D) -> void:
+	_particulas_carrera.emitting = false
+	_cancelar_aviso_agarre()
 	_secuestrador_actual = catcher_node
 	_masheo_secuestro = 0
 	_jump_buffer_timer = 0.0
@@ -1105,6 +1205,7 @@ func ser_secuestrado(catcher_node: Node3D) -> void:
 	_gp_state = 0
 	
 	set_physics_process(false) 
+	_skin.rotation.y = PI
 	_anim_player.play("grabbed", 0.1)
 	
 	# FIX ASESINO DE SAPOS: Apagamos tu colisión principal temporalmente 
